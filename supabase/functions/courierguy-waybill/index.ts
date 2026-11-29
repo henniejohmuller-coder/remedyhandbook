@@ -1,5 +1,5 @@
 // CourierGuy TCG API — waybill creation proxy
-// Base URL: https://api-tcg.co.za
+// Base URL: https://api.portal.thecourierguy.co.za (Shiplogic, confirmed working 2026-11-29)
 // POST /shipments — creates a shipment and returns waybill/tracking numbers
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
@@ -87,14 +87,16 @@ serve(async (req) => {
     };
 
     if (pudoPointId) {
-      shipmentBody['delivery_address'] = { terminal_id: pudoPointId };
+      // Shiplogic format: pickup_point_id + provider (not delivery_address.terminal_id)
+      shipmentBody['delivery_pickup_point_id'] = pudoPointId;
+      shipmentBody['delivery_pickup_point_provider'] = 'tcg-locker';
     } else {
       shipmentBody['delivery_address'] = deliveryAddress;
     }
 
     console.log('Creating TCG shipment, body:', JSON.stringify(shipmentBody).substring(0, 400));
 
-    const cgRes = await fetch('https://api-tcg.co.za/shipments', {
+    const cgRes = await fetch('https://api.portal.thecourierguy.co.za/shipments', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,

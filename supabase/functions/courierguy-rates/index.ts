@@ -1,6 +1,6 @@
 // CourierGuy TCG API — rates proxy
-// Base URL: https://api-tcg.co.za
-// POST /rates — returns service level options with pricing
+// Base URL: https://api.portal.thecourierguy.co.za (Shiplogic, confirmed working 2026-11-29)
+// For PUDO: calls 4x (S/M/L/XL parcel sizes) in parallel; injects _dimensions into each rate.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 
@@ -9,16 +9,74 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-// Default collection address — override with COLLECTION_ADDRESS_JSON secret
 const DEFAULT_COLLECTION = {
-  street:      '1 Example Road',
-  suburb:      'Sandton',
-  city:        'Johannesburg',
-  postalCode:  '2196',
-  zone:        'GAU',
-  country:     'ZA',
-  type:        'business',
+  street_address: '8 Handel Road',
+  suburb:         'Ormonde',
+  city:           'Johannesburg',
+  zone:           'GAU',
+  code:           '2091',
+  country:        'ZA',
 };
+
+// 4 parcel sizes → 4 locker size tiers; _label injected into the returned rate object
+const PARCEL_SIZES = [
+  {
+    _label: 'Small  ·  20×15×10 cm  ·  up to 0.3 kg',
+    submitted_length_cm: 20, submitted_width_cm: 15, submitted_height_cm: 10,
+    submitted_weight_kg: 0.3, parcel_description: 'Herbal Products',
+  },
+  {
+    _label: 'Medium  ·  35×25×15 cm  ·  up to 0.5 kg',
+    submitted_length_cm: 35, submitted_width_cm: 25, submitted_height_cm: 15,
+    submitted_weight_kg: 0.5, parcel_description: 'Herbal Products',
+  },
+  {
+    _label: 'Large  ·  50×40×25 cm  ·  up to 1 kg',
+    submitted_length_cm: 50, submitted_width_cm: 40, submitted_height_cm: 25,
+    submitted_weight_kg: 1.0, parcel_description: 'Herbal Products',
+  },
+  {
+    _label: 'Extra Large  ·  60×50×35 cm  ·  up to 5 kg',
+    submitted_length_cm: 60, submitted_width_cm: 50, submitted_height_cm: 35,
+    submitted_weight_kg: 5.0, parcel_description: 'Herbal Products',
+  },
+];
+
+async function fetchRates(
+  apiKey: string,
+  collectionAddress: Record<string, unknown>,
+  size: typeof PARCEL_SIZES[number],
+  deliveryField: Record<string, unknown>,
+): Promise<unknown[]> {
+  const { _label, ...parcel } = size;
+
+  const body = {
+    collection_address: collectionAddress,
+    parcels: [parcel],
+    ...deliveryField,
+  };
+
+  const res = await fetch('https://api.portal.thecourierguy.co.za/rates', {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) return [];
+
+  const text = await res.text();
+  let data: unknown;
+  try { data = JSON.parse(text); } catch { return []; }
+
+  let rates: unknown[] = [];
+  if (Array.isArray(data)) rates = data;
+  else if (data && typeof data === 'object' && Array.isArray((data as Record<string,unknown>)['rates'])) {
+    rates = (data as Record<string,unknown>)['rates'] as unknown[];
+  }
+
+  // Inject _dimensions label into each rate so Flutter can display it
+  return rates.map((r) => ({ ...(r as Record<string,unknown>), _dimensions: _label }));
+}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -37,55 +95,71 @@ serve(async (req) => {
     const body = await req.json();
     const { deliveryAddress, pudoPointId, itemCount = 1 } = body;
 
-    const parcel = {
-      length: 30,
-      width:  25,
-      height: itemCount > 3 ? 30 : 20,
-      weight: Math.min(itemCount * 0.5, 5),
-      packaging: 'parcel',
-    };
-
-    const rateBody: Record<string, unknown> = {
-      collection_address: collectionAddress,
-      parcels: [parcel],
-    };
-
-    if (pudoPointId) {
-      // PUDO locker: delivery_address is just the terminal_id
-      rateBody['delivery_address'] = { terminal_id: pudoPointId };
-    } else if (deliveryAddress) {
-      rateBody['delivery_address'] = deliveryAddress;
-    } else {
+    if (!pudoPointId && !deliveryAddress) {
       return new Response(JSON.stringify({ error: 'deliveryAddress or pudoPointId required' }), {
         status: 400, headers: { ...CORS, 'Content-Type': 'application/json' },
       });
     }
 
-    console.log('Calling TCG rates, body:', JSON.stringify(rateBody).substring(0, 300));
+    if (pudoPointId) {
+      const deliveryField = {
+        delivery_pickup_point_id: pudoPointId,
+        delivery_pickup_point_provider: 'tcg-locker',
+      };
 
-    const cgRes = await fetch('https://api-tcg.co.za/rates', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type':  'application/json',
-      },
-      body: JSON.stringify(rateBody),
-    });
+      const results = await Promise.all(
+        PARCEL_SIZES.map((size) => fetchRates(apiKey, collectionAddress, size, deliveryField))
+      );
 
-    console.log('TCG rates status:', cgRes.status);
-    const text = await cgRes.text();
-    console.log('TCG rates response (first 500):', text.substring(0, 500));
+      // Flatten; deduplicate by service_level.code + _dimensions so same service with different
+      // size labels both appear
+      const seen = new Set<string>();
+      const rates: unknown[] = [];
+      for (const batch of results) {
+        for (const rate of batch) {
+          const r = rate as Record<string, unknown>;
+          const level = (r['service_level'] as Record<string,unknown>) ?? {};
+          const code = String(level['code'] ?? r['service_level_code'] ?? '');
+          const dim  = String(r['_dimensions'] ?? '');
+          const key  = `${code}||${dim}`;
+          if (!seen.has(key)) { seen.add(key); rates.push(rate); }
+        }
+      }
 
-    let data: unknown;
-    try { data = JSON.parse(text); }
-    catch { data = { raw: text }; }
+      return new Response(JSON.stringify({ rates }), {
+        status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
+      });
 
-    return new Response(JSON.stringify(data), {
-      status: cgRes.status,
-      headers: { ...CORS, 'Content-Type': 'application/json' },
-    });
+    } else {
+      // D2D: single call
+      const parcel = {
+        submitted_length_cm: 30,
+        submitted_width_cm:  25,
+        submitted_height_cm: itemCount > 3 ? 30 : 20,
+        submitted_weight_kg: Math.min(itemCount * 0.5, 5),
+        parcel_description:  'Herbal Products',
+      };
+
+      const cgRes = await fetch('https://api.portal.thecourierguy.co.za/rates', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          collection_address: collectionAddress,
+          parcels: [parcel],
+          delivery_address: deliveryAddress,
+        }),
+      });
+
+      const text = await cgRes.text();
+      let data: unknown;
+      try { data = JSON.parse(text); } catch { data = { raw: text }; }
+
+      return new Response(JSON.stringify(data), {
+        status: cgRes.status, headers: { ...CORS, 'Content-Type': 'application/json' },
+      });
+    }
+
   } catch (err) {
-    console.error('courierguy-rates error:', String(err));
     return new Response(JSON.stringify({ error: String(err) }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     });
