@@ -3,6 +3,7 @@ import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../models/delivery_models.dart';
 import '../services/courierguy_service.dart';
+import '../services/bobgo_service.dart';
 import '../services/supabase_service.dart';
 import 'checkout_screen.dart';
 
@@ -154,17 +155,34 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   }
 
   // ── API calls ─────────────────────────────────────────────────────────────
+
+  /// Searches PUDO points from Courier Guy AND Bob Go in parallel, merges results.
   Future<void> _searchPoints() async {
     final q = _searchCtrl.text.trim();
     if (q.length < 3) return;
     setState(() { _searchingPoints = true; _searchError = null; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; });
     try {
-      final type = _pudoType == 'all' ? 'locker' : _pudoType;
-      final pts  = await CourierGuyService.getPickupPoints(search: q, type: type);
-      setState(() { _points = pts; _searchingPoints = false; });
+      final cgType = _pudoType == 'all' ? 'locker' : _pudoType;
+
+      // Parallel fetch from both providers
+      final results = await Future.wait([
+        CourierGuyService.getPickupPoints(search: q, type: cgType).catchError((_) => <PickupPoint>[]),
+        BobGoService.getPickupPoints(search: q).catchError((_) => <PickupPoint>[]),
+      ]);
+
+      final cgPoints   = results[0];
+      final bobGoPoints = results[1];
+
+      // Filter BobGo points by selected type if not 'all'
+      final filteredBobGo = _pudoType == 'all'
+          ? bobGoPoints
+          : bobGoPoints.where((p) => p.type == _pudoType).toList();
+
+      final merged = [...cgPoints, ...filteredBobGo];
+      setState(() { _points = merged; _searchingPoints = false; });
     } catch (e) {
       setState(() {
-        _searchError = 'Could not load PUDO points. Please try again. ($e)';
+        _searchError = 'Could not load pickup points. Please try again. ($e)';
         _searchingPoints = false;
       });
     }
@@ -192,19 +210,32 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
 
     setState(() { _loadingQuote = true; _quoteError = null; _quotes = []; _selectedQuote = null; });
     try {
-      final quotes = await CourierGuyService.getD2DQuote(
-        street: street, suburb: suburb, city: city,
-        province: _province, postalCode: postal,
-        itemCount: _itemCount,
-        supplierAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
-      );
-      if (quotes.isEmpty) {
+      // Fetch from Courier Guy and Bob Go in parallel
+      final results = await Future.wait([
+        CourierGuyService.getD2DQuote(
+          street: street, suburb: suburb, city: city,
+          province: _province, postalCode: postal,
+          itemCount: _itemCount,
+          supplierAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
+        ).catchError((_) => <DeliveryQuote>[]),
+        BobGoService.getD2DQuote(
+          street: street, suburb: suburb, city: city,
+          province: _province, postalCode: postal,
+          itemCount: _itemCount,
+          collectionAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
+        ).catchError((_) => <DeliveryQuote>[]),
+      ]);
+
+      // Merge and sort by price ascending
+      final merged = [...results[0], ...results[1]]
+        ..sort((a, b) => a.price.compareTo(b.price));
+
+      if (merged.isEmpty) {
         setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
       } else {
-        setState(() { _quotes = quotes; _selectedQuote = quotes.first; _loadingQuote = false; });
+        setState(() { _quotes = merged; _selectedQuote = merged.first; _loadingQuote = false; });
       }
     } catch (_) {
-      // API not yet configured — show flat-rate fallback so checkout still works
       setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
     }
   }
@@ -212,14 +243,29 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   Future<void> _getPudoQuote(PickupPoint point) async {
     setState(() { _selectedPoint = point; _loadingQuote = true; _quoteError = null; _quotes = []; _selectedQuote = null; });
     try {
-      final quotes = await CourierGuyService.getPudoQuote(
-        pudoPointId: point.id,
-        itemCount: _itemCount,
-        supplierAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
-      );
+      List<DeliveryQuote> quotes;
+
+      final isBobGo = point.provider_slug == 'bobbox' || point.provider_slug == 'pargo';
+      if (isBobGo && point.location_id != null) {
+        // Bob Go pickup point (Bob Box locker or Pargo collection point)
+        quotes = await BobGoService.getPickupPointQuote(
+          locationId: point.location_id!,
+          itemCount:  _itemCount,
+          collectionAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
+        );
+      } else {
+        // Courier Guy PUDO (locker or kiosk)
+        quotes = await CourierGuyService.getPudoQuote(
+          pudoPointId: point.id,
+          itemCount: _itemCount,
+          supplierAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
+        );
+      }
+
       if (quotes.isEmpty) {
         setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
       } else {
+        quotes.sort((a, b) => a.price.compareTo(b.price));
         setState(() { _quotes = quotes; _selectedQuote = quotes.first; _loadingQuote = false; });
       }
     } catch (_) {
@@ -231,21 +277,29 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   void _confirm() {
     if (_selectedQuote == null) return;
 
-    final selection = _method == DeliveryType.door2door
-        ? DeliverySelection(
-            type: DeliveryType.door2door,
-            quote: _selectedQuote!,
-            street:     _streetCtrl.text.trim(),
-            suburb:     _suburbCtrl.text.trim(),
-            city:       _cityCtrl.text.trim(),
-            province:   _province,
-            postalCode: _postalCtrl.text.trim(),
-          )
-        : DeliverySelection(
-            type: DeliveryType.pudo,
-            quote: _selectedQuote!,
-            pudoPoint: _selectedPoint,
-          );
+    DeliverySelection selection;
+
+    if (_method == DeliveryType.door2door) {
+      selection = DeliverySelection(
+        type:       DeliveryType.door2door,
+        quote:      _selectedQuote!,
+        street:     _streetCtrl.text.trim(),
+        suburb:     _suburbCtrl.text.trim(),
+        city:       _cityCtrl.text.trim(),
+        province:   _province,
+        postalCode: _postalCtrl.text.trim(),
+      );
+    } else {
+      // Pickup — determine exact DeliveryType from the selected point's provider
+      final deliveryType = _selectedPoint != null
+          ? BobGoService.deliveryTypeFor(_selectedQuote!, pickupPoint: _selectedPoint)
+          : DeliveryType.pudo;
+      selection = DeliverySelection(
+        type:      deliveryType,
+        quote:     _selectedQuote!,
+        pudoPoint: _selectedPoint,
+      );
+    }
 
     Navigator.push(context, MaterialPageRoute(
       builder: (_) => CheckoutScreen(deliverySelection: selection),
@@ -294,8 +348,8 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                 const SizedBox(height: 10),
                 _MethodCard(
                   icon: Icons.inventory_2_outlined,
-                  label: 'PUDO Point',
-                  sub: 'Locker or kiosk',
+                  label: 'Pickup Point',
+                  sub: 'Locker, kiosk or Pargo',
                   selected: _method == DeliveryType.pudo,
                   onTap: () => setState(() {
                     _method = DeliveryType.pudo;
@@ -343,15 +397,17 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                     ),
                   ),
                 ] else ...[
-                  // ── PUDO search ──────────────────────────────────────
-                  _sectionLabel('Find a nearby PUDO point'),
+                  // ── Pickup search (CG PUDO + Bob Box + Pargo) ────────
+                  _sectionLabel('Find a nearby pickup point'),
                   const SizedBox(height: 10),
 
                   // Type filter
                   Row(children: [
-                    _TypeChip(label: 'Locker',  value: 'locker',  group: _pudoType, onTap: (v) => setState(() => _pudoType = v)),
+                    _TypeChip(label: 'Locker',  value: 'locker',  group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; })),
                     const SizedBox(width: 8),
-                    _TypeChip(label: 'Kiosk',   value: 'counter', group: _pudoType, onTap: (v) => setState(() => _pudoType = v)),
+                    _TypeChip(label: 'Kiosk',   value: 'counter', group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; })),
+                    const SizedBox(width: 8),
+                    _TypeChip(label: 'All',     value: 'all',     group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; })),
                   ]),
                   const SizedBox(height: 10),
 

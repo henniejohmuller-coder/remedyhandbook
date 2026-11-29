@@ -4,6 +4,7 @@ import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../services/supabase_service.dart';
 import '../services/courierguy_service.dart';
+import '../services/bobgo_service.dart';
 import '../models/delivery_models.dart';
 import 'order_confirmation_screen.dart';
 import 'payfast_screen.dart';
@@ -49,13 +50,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void _applyDeliverySelection() {
     final sel = widget.deliverySelection;
     if (sel == null) return;
-    if (sel.type == DeliveryType.door2door) {
+    if (sel.isDoor2Door) {
       _addressController.text  = [sel.street, sel.suburb].where((s) => s != null && s!.isNotEmpty).join(', ');
       _cityController.text     = sel.city ?? '';
       _postalController.text   = sel.postalCode ?? '';
       _provinceController.text = sel.province ?? '';
-    } else if (sel.pudoPoint != null) {
-      // PUDO: pre-fill address with the point's details
+    } else if (sel.isPickupPoint && sel.pudoPoint != null) {
+      // Any pickup point (CG PUDO, Bob Box locker, Pargo): pre-fill with point details
       _addressController.text  = sel.pudoPoint!.name;
       _cityController.text     = sel.pudoPoint!.city;
     }
@@ -204,35 +205,70 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   double get shipping => widget.deliverySelection?.quote.price ?? 130;
   double get total    => discountedSubtotal + shipping;
 
-  /// Attempts to create a Courier Guy waybill after order placement.
+  /// Creates a waybill/shipment after order placement.
+  /// Routes to Bob Go or Courier Guy based on the selected quote.
   /// Silently logs on failure — order already exists, so we don't block the user.
   Future<void> _createWaybill(String orderId, String orderRef) async {
     final sel = widget.deliverySelection;
     if (sel == null || sel.quote.serviceCode == 'FLAT') return; // flat-rate fallback, no waybill
+
+    final itemCount = _items.fold<int>(0, (s, i) => s + ((i['quantity'] ?? 1) as int)).clamp(1, 99);
+    final recipientName  = _nameController.text.trim();
+    final recipientPhone = _phoneController.text.trim();
+    final recipientEmail = _emailController.text.trim();
+
     try {
-      final result = await CourierGuyService.createWaybill(
-        orderId:        orderId,
-        serviceCode:    sel.quote.serviceCode,
-        recipientName:  _nameController.text.trim(),
-        recipientPhone: _phoneController.text.trim(),
-        recipientEmail: _emailController.text.trim(),
-        orderRef:       orderRef,
-        itemCount:      _items.fold<int>(0, (s, i) => s + ((i['quantity'] ?? 1) as int)).clamp(1, 99),
-        pudoPointId:    sel.type == DeliveryType.pudo ? sel.pudoPoint?.id : null,
-        street:         sel.street,
-        suburb:         sel.suburb,
-        city:           sel.city,
-        province:       sel.province,
-        postalCode:     sel.postalCode,
-      );
-      // Persist waybill & tracking number on the order row
+      Map<String, String?> result;
+      String deliveryTypeStr;
+
+      if (sel.quote.isBobGo) {
+        // ── Bob Go shipment ──────────────────────────────────────────────
+        result = await BobGoService.createShipment(
+          orderId:              orderId,
+          orderRef:             orderRef,
+          quote:                sel.quote,
+          recipientName:        recipientName,
+          recipientPhone:       recipientPhone,
+          recipientEmail:       recipientEmail,
+          itemCount:            itemCount,
+          pickupPointLocationId: sel.isPickupPoint ? sel.pudoPoint?.location_id : null,
+          street:               sel.street,
+          suburb:               sel.suburb,
+          city:                 sel.city,
+          province:             sel.province,
+          postalCode:           sel.postalCode,
+        );
+        deliveryTypeStr = sel.isPickupPoint ? 'pickup_point' : 'door2door';
+      } else {
+        // ── Courier Guy waybill ──────────────────────────────────────────
+        result = await CourierGuyService.createWaybill(
+          orderId:        orderId,
+          serviceCode:    sel.quote.serviceCode,
+          recipientName:  recipientName,
+          recipientPhone: recipientPhone,
+          recipientEmail: recipientEmail,
+          orderRef:       orderRef,
+          itemCount:      itemCount,
+          pudoPointId:    sel.type == DeliveryType.pudo ? sel.pudoPoint?.id : null,
+          street:         sel.street,
+          suburb:         sel.suburb,
+          city:           sel.city,
+          province:       sel.province,
+          postalCode:     sel.postalCode,
+        );
+        deliveryTypeStr = sel.type == DeliveryType.pudo ? 'pudo' : 'door2door';
+      }
+
+      // Persist waybill & tracking on the order row
       final updates = <String, dynamic>{
-        'waybill_number':  result['waybillNumber'],
-        'tracking_number': result['trackingNumber'],
-        'delivery_type':   sel.type == DeliveryType.pudo ? 'pudo' : 'door2door',
+        'waybill_number':  result['waybillNumber'] ?? result['waybillUrl'],
+        'tracking_number': result['trackingNumber'] ?? result['trackingReference'],
+        'delivery_type':   deliveryTypeStr,
         'courier_service': sel.quote.serviceName,
+        'courier_provider': sel.quote.provider,
       };
-      if (sel.type == DeliveryType.pudo && sel.pudoPoint != null) {
+
+      if (sel.isPickupPoint && sel.pudoPoint != null) {
         updates['pudo_point_id']   = sel.pudoPoint!.id;
         updates['pudo_point_name'] = sel.pudoPoint!.name;
       } else {
@@ -244,10 +280,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           'postalCode': sel.postalCode,
         };
       }
+
       await SupabaseService.supabase.from('orders').update(updates).eq('id', orderId);
     } catch (e) {
       // Non-fatal: order is confirmed, waybill can be created manually
-      debugPrint('Waybill creation failed (non-fatal): $e');
+      debugPrint('Waybill/shipment creation failed (non-fatal): $e');
     }
   }
 
@@ -671,7 +708,7 @@ class _DeliverySummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPudo = selection.type == DeliveryType.pudo;
+    final isPickup = selection.isPickupPoint;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -680,7 +717,7 @@ class _DeliverySummaryCard extends StatelessWidget {
         border: Border.all(color: Colors.green.shade200),
       ),
       child: Row(children: [
-        Icon(isPudo ? Icons.inventory_2_outlined : Icons.local_shipping_outlined,
+        Icon(isPickup ? Icons.inventory_2_outlined : Icons.local_shipping_outlined,
             color: Colors.green.shade700, size: 22),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
