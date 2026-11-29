@@ -43,12 +43,14 @@ class DeliveryQuote {
   final String serviceName;
   final double price; // VAT inclusive
   final String? deliveryDays;
+  final String? dimensions; // e.g. "Medium · 35×25×15 cm · up to 0.5 kg"
 
   const DeliveryQuote({
     required this.serviceCode,
     required this.serviceName,
     required this.price,
     this.deliveryDays,
+    this.dimensions,
   });
 
   factory DeliveryQuote.fromJson(Map<String, dynamic> j) {
@@ -58,6 +60,7 @@ class DeliveryQuote {
       serviceName:  level['name']?.toString() ?? '',
       price:        ((j['rate'] ?? j['total'] ?? 0) as num).toDouble(),
       deliveryDays: level['delivery_window']?.toString() ?? j['service_days']?.toString(),
+      dimensions:   j['_dimensions']?.toString(),
     );
   }
 }

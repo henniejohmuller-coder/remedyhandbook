@@ -587,7 +587,10 @@ class _QuoteTile extends StatelessWidget {
         child: Row(children: [
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(quote.serviceName, style: AppTextStyles.heading3),
-            if (quote.deliveryDays != null)
+            if (quote.dimensions != null) ...[
+              const SizedBox(height: 2),
+              Text(quote.dimensions!, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
+            ] else if (quote.deliveryDays != null)
               Text(quote.deliveryDays!, style: AppTextStyles.caption),
           ])),
           Text('R${quote.price.toStringAsFixed(2)}', style: AppTextStyles.heading3),
