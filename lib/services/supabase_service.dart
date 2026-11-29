@@ -70,7 +70,7 @@ class SupabaseService {
     int offset = 0;
     const pageSize = 1000;
     while (true) {
-      final page = await supabase.from('products').select().eq('active', true).range(offset, offset + pageSize - 1);
+      final page = await supabase.from('products').select().eq('active', true).order('name').range(offset, offset + pageSize - 1);
       final pageList = List<Map<String, dynamic>>.from(page);
       allProducts.addAll(pageList);
       if (pageList.length < pageSize) break;
