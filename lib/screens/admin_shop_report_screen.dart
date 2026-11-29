@@ -411,8 +411,31 @@ class _OrderCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Delivery: ${order['address']??''}, ${order['city']??''}, ${order['postal_code']??''}, ${order['country']??''}',
-                style: AppTextStyles.caption),
+            Builder(builder: (context) {
+              final deliveryType = order['delivery_type']?.toString() ?? '';
+              final isPudo = deliveryType == 'pudo';
+              if (isPudo) {
+                final pointName = order['pudo_point_name']?.toString()
+                    ?? order['address']?.toString() ?? '';
+                final city      = order['city']?.toString() ?? '';
+                final service   = order['courier_service']?.toString() ?? '';
+                final isKiosk   = service.toLowerCase().contains('kiosk')
+                    || service.toLowerCase().contains('counter');
+                final typeLabel = isKiosk ? 'Kiosk' : 'Locker';
+                return Text(
+                  '📦 PUDO $typeLabel: $pointName${city.isNotEmpty ? ', $city' : ''}',
+                  style: AppTextStyles.caption,
+                );
+              } else {
+                final addr     = order['address']?.toString() ?? '';
+                final city     = order['city']?.toString() ?? '';
+                final postal   = order['postal_code']?.toString() ?? '';
+                final country  = order['country']?.toString() ?? '';
+                final parts    = [addr, city, postal, country]
+                    .where((s) => s.isNotEmpty).join(', ');
+                return Text('🚪 To My Door: $parts', style: AppTextStyles.caption);
+              }
+            }),
             Text('Email: ${order['email']??''}   Phone: ${order['phone']??''}',
                 style: AppTextStyles.caption),
             const SizedBox(height: 8),
