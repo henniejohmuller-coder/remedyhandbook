@@ -37,11 +37,12 @@ const PUDO_PROBE_PARCEL = {
 //   XL: 60×41×69 cm, max 20 kg — Door to Locker ~R200
 function dimensionsLabel(serviceName: string): string {
   const n = serviceName.toLowerCase();
-  if (n.includes('xl') || n.includes('extra'))  return 'XL · 60×41×69 cm · max 20 kg';
-  if (n.includes('large') || n === 'l')          return 'L · 60×41×41 cm · max 15 kg';
-  if (n.includes('medium') || n.includes('med')) return 'M · 60×41×19 cm · max 10 kg';
-  if (n.includes('small') || n === 's')          return 'S · 60×41×8 cm · max 5 kg';
-  if (n.includes('xs') || n.includes('extra s')) return 'XS · 60×17×8 cm · max 2 kg';
+  // Check 'extra small' / 'xs' BEFORE 'extra large' / 'xl' to avoid mis-match
+  if (n.includes('extra small') || n.includes('xs')) return 'XS · 60×17×8 cm · max 2 kg';
+  if (n.includes('extra large') || n.includes('xl')) return 'XL · 60×41×69 cm · max 20 kg';
+  if (n.includes('large'))                            return 'L · 60×41×41 cm · max 15 kg';
+  if (n.includes('medium') || n.includes('med'))      return 'M · 60×41×19 cm · max 10 kg';
+  if (n.includes('small'))                            return 'S · 60×41×8 cm · max 5 kg';
   return serviceName;
 }
 
