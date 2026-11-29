@@ -19,23 +19,30 @@ const DEFAULT_COLLECTION = {
   country:        'ZA',
 };
 
-// Smallest parcel so the API returns ALL available locker size tiers for that location
+// Probe parcel: fits inside XS locker (60×17×8 cm) — height must be ≤8 cm
+// This ensures ALL locker size tiers (XS through XL) are returned by the API.
 const PUDO_PROBE_PARCEL = {
-  submitted_length_cm: 20,
+  submitted_length_cm: 30,
   submitted_width_cm:  15,
-  submitted_height_cm: 10,
+  submitted_height_cm: 7,   // ≤8 cm so it qualifies for XS locker
   submitted_weight_kg: 0.3,
   parcel_description:  'Herbal Products',
 };
 
-// Derive human-readable dimensions from TCG service level name
+// TCG actual locker dimensions (from pudo.co.za pricing page):
+//   XS: 60×17×8 cm, max 2 kg  — Door to Locker ~R60
+//   S:  60×41×8 cm, max 5 kg  — Door to Locker ~R70
+//   M:  60×41×19 cm, max 10 kg — Door to Locker ~R100
+//   L:  60×41×41 cm, max 15 kg — Door to Locker ~R150
+//   XL: 60×41×69 cm, max 20 kg — Door to Locker ~R200
 function dimensionsLabel(serviceName: string): string {
   const n = serviceName.toLowerCase();
-  if (n.includes('extra') || n.includes('xl'))          return 'Extra Large · 60×50×35 cm · up to 5 kg';
-  if (n.includes('large'))                               return 'Large · 50×40×25 cm · up to 1 kg';
-  if (n.includes('medium') || n.includes('med'))         return 'Medium · 35×25×15 cm · up to 0.5 kg';
-  if (n.includes('small'))                               return 'Small · 20×15×10 cm · up to 0.3 kg';
-  return serviceName; // fallback: show name as-is
+  if (n.includes('xl') || n.includes('extra'))  return 'XL · 60×41×69 cm · max 20 kg';
+  if (n.includes('large') || n === 'l')          return 'L · 60×41×41 cm · max 15 kg';
+  if (n.includes('medium') || n.includes('med')) return 'M · 60×41×19 cm · max 10 kg';
+  if (n.includes('small') || n === 's')          return 'S · 60×41×8 cm · max 5 kg';
+  if (n.includes('xs') || n.includes('extra s')) return 'XS · 60×17×8 cm · max 2 kg';
+  return serviceName;
 }
 
 serve(async (req) => {
