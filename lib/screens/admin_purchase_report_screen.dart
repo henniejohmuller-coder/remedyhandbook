@@ -239,6 +239,17 @@ class _PurchaseOrderCard extends StatelessWidget {
     required this.onSupplierPaidToggle,
   });
 
+  static Map<String, List<Map<String,dynamic>>> _groupBySupplier(List items) {
+    final Map<String, List<Map<String,dynamic>>> groups = {};
+    for (final item in items) {
+      final key = item['supplier_name']?.toString().isNotEmpty == true
+          ? item['supplier_name'].toString()
+          : 'Unknown Supplier';
+      groups.putIfAbsent(key, () => []).add(item as Map<String,dynamic>);
+    }
+    return groups;
+  }
+
   static String _deliveryLabel(Map<String, dynamic> order) {
     final deliveryType = order['delivery_type']?.toString() ?? '';
     if (deliveryType == 'pudo') {
@@ -314,61 +325,75 @@ class _PurchaseOrderCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text('📧 ${order['email']??''}  📞 ${order['phone']??''}', style: AppTextStyles.caption),
             const SizedBox(height: 8),
-            // Items table
-            Table(
-              columnWidths: const {
-                0: FlexColumnWidth(2.8), 1: FlexColumnWidth(0.7),
-                2: FlexColumnWidth(1.2), 3: FlexColumnWidth(1.4),
-                4: FlexColumnWidth(1.1),
-              },
-              children: [
-                TableRow(
-                  decoration: BoxDecoration(color: AppColors.background),
-                  children: ['Product','Qty','Cost','Total','Supp paid']
-                      .map((h) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                            child: Text(h, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
-                          )).toList(),
+            // Items grouped by supplier
+            ..._groupBySupplier(items).entries.map((entry) {
+              final supplierLabel = entry.key;
+              final supplierItems = entry.value;
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  margin: const EdgeInsets.only(top: 6, bottom: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.dark.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(6)),
+                  child: Text('🏭 $supplierLabel',
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.dark)),
                 ),
-                ...items.map((item) {
-                  final qty    = (item['quantity'] ?? 1) as num;
-                  final cost   = (item['cost_price'] ?? 0) as num;
-                  final itemId = item['id']?.toString() ?? '';
-                  final paid   = supplierPaidMap[itemId] ?? (item['supplier_paid'] == true);
-                  return TableRow(children: [
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text(item['product_name']??'', style: AppTextStyles.body)),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('$qty', style: AppTextStyles.body)),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('R${cost.toStringAsFixed(0)}', style: AppTextStyles.body)),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('R${(cost*qty).toStringAsFixed(0)}',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.red))),
-                    // Interactive tick box
-                    GestureDetector(
-                      onTap: () => onSupplierPaidToggle(itemId, paid),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Row(children: [
-                          Container(
-                            width: 20, height: 20,
-                            decoration: BoxDecoration(
-                              color: paid ? Colors.green : Colors.transparent,
-                              border: Border.all(
-                                  color: paid ? Colors.green : Colors.grey.shade400, width: 2),
-                              borderRadius: BorderRadius.circular(4)),
-                            child: paid
-                                ? const Icon(Icons.check, size: 13, color: Colors.white)
-                                : null,
-                          ),
-                        ]),
-                      ),
+                Table(
+                  columnWidths: const {
+                    0: FlexColumnWidth(2.8), 1: FlexColumnWidth(0.7),
+                    2: FlexColumnWidth(1.2), 3: FlexColumnWidth(1.4),
+                    4: FlexColumnWidth(1.1),
+                  },
+                  children: [
+                    TableRow(
+                      decoration: BoxDecoration(color: AppColors.background),
+                      children: ['Product','Qty','Cost','Total','Supp paid']
+                          .map((h) => Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                                child: Text(h, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                              )).toList(),
                     ),
-                  ]);
-                }),
-              ],
-            ),
+                    ...supplierItems.map((item) {
+                      final qty    = (item['quantity'] ?? 1) as num;
+                      final cost   = (item['cost_price'] ?? 0) as num;
+                      final itemId = item['id']?.toString() ?? '';
+                      final paid   = supplierPaidMap[itemId] ?? (item['supplier_paid'] == true);
+                      return TableRow(children: [
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text(item['product_name']??'', style: AppTextStyles.body)),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('$qty', style: AppTextStyles.body)),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('R${cost.toStringAsFixed(0)}', style: AppTextStyles.body)),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('R${(cost*qty).toStringAsFixed(0)}',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.red))),
+                        GestureDetector(
+                          onTap: () => onSupplierPaidToggle(itemId, paid),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Row(children: [
+                              Container(
+                                width: 20, height: 20,
+                                decoration: BoxDecoration(
+                                  color: paid ? Colors.green : Colors.transparent,
+                                  border: Border.all(
+                                      color: paid ? Colors.green : Colors.grey.shade400, width: 2),
+                                  borderRadius: BorderRadius.circular(4)),
+                                child: paid
+                                    ? const Icon(Icons.check, size: 13, color: Colors.white)
+                                    : null,
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ]);
+                    }),
+                  ],
+                ),
+              ]);
+            }),
             const Divider(height: 12),
             // Legend
             Row(children: [

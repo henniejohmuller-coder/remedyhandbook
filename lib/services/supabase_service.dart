@@ -299,13 +299,28 @@ class SupabaseService {
 
     }).select().single();
 
-    final items = cartItems.map((item) => {
-      'order_id':     order['id'],
-      'product_id':   item['product_id'],
-      'product_name': item['products']['name'],
-      'quantity':     item['quantity'],
-      'unit_price':   item['products']['price'],
-      'cost_price':   item['products']['cost_price'] ?? 0,
+    // Build a supplier name lookup from the suppliers table
+    Map<String, String> supplierNames = {};
+    try {
+      final suppliers = await supabase.from('suppliers').select('id, name');
+      for (final s in suppliers as List) {
+        supplierNames[s['id'].toString()] = s['name'].toString();
+      }
+    } catch (_) {}
+
+    final items = cartItems.map((item) {
+      final supplierId = item['products']['supplier_id']?.toString();
+      return {
+        'order_id':      order['id'],
+        'product_id':    item['product_id'],
+        'product_name':  item['products']['name'],
+        'quantity':      item['quantity'],
+        'unit_price':    item['products']['price'],
+        'cost_price':    item['products']['cost_price'] ?? 0,
+        // Snapshot supplier at order time so reports stay accurate if supplier changes later
+        'supplier_id':   supplierId,
+        'supplier_name': supplierId != null ? supplierNames[supplierId] : null,
+      };
     }).toList();
 
     await supabase.from('order_items').insert(items);

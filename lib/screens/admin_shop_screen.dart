@@ -260,6 +260,9 @@ class _ShopItemFormState extends State<_ShopItemForm> {
   bool _saving = false;
   bool _uploadingImage = false;
   String _type = 'Component';
+  // Supplier picker
+  List<Map<String, dynamic>> _suppliers = [];
+  String? _selectedSupplierId;
 
   late TextEditingController _nameController;
   late TextEditingController _descController;
@@ -278,6 +281,7 @@ class _ShopItemFormState extends State<_ShopItemForm> {
     super.initState();
     final p = widget.product;
     _type               = p?['type'] ?? 'Component';
+    _selectedSupplierId = p?['supplier_id']?.toString();
     _nameController     = TextEditingController(text: p?['name'] ?? '');
     _descController     = TextEditingController(text: p?['description'] ?? '');
     _priceController    = TextEditingController(text: p?['price']?.toString() ?? '');
@@ -289,6 +293,15 @@ class _ShopItemFormState extends State<_ShopItemForm> {
     _brandController    = TextEditingController(text: p?['brand'] ?? '');
     _primaryHerbController    = TextEditingController(text: p?['primary_herb'] ?? '');
     _mainConstituentController = TextEditingController(text: p?['main_constituent'] ?? '');
+    _loadSuppliers();
+  }
+
+  Future<void> _loadSuppliers() async {
+    try {
+      final data = await SupabaseService.supabase
+          .from('suppliers').select('id, name').eq('active', true).order('name');
+      if (mounted) setState(() => _suppliers = List<Map<String, dynamic>>.from(data));
+    } catch (_) {}
   }
 
   @override
@@ -582,6 +595,7 @@ class _ShopItemFormState extends State<_ShopItemForm> {
         'brand':         _brandController.text.trim(),
         'primary_herb':  _primaryHerbController.text.trim(),
         'main_constituent': _mainConstituentController.text.trim(),
+        'supplier_id':   _selectedSupplierId,
       };
       if (widget.product == null) {
         await SupabaseService.supabase.from('products').insert(data);
@@ -678,6 +692,34 @@ class _ShopItemFormState extends State<_ShopItemForm> {
             Expanded(child: _field('Category', 'e.g. Tinctures', _categoryController)),
             const SizedBox(width: 10),
             Expanded(child: _field('Brand', 'e.g. MyHerb', _brandController)),
+          ]),
+          const SizedBox(height: 10),
+          // Supplier picker
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Supplier', style: AppTextStyles.caption),
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.grey.shade200)),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String?>(
+                  isExpanded: true,
+                  value: _selectedSupplierId,
+                  hint: const Text('Select supplier', style: TextStyle(fontSize: 13, color: Colors.grey)),
+                  items: [
+                    const DropdownMenuItem<String?>(value: null, child: Text('— None —')),
+                    ..._suppliers.map((s) => DropdownMenuItem<String?>(
+                      value: s['id'].toString(),
+                      child: Text(s['name'].toString(), style: const TextStyle(fontSize: 13)),
+                    )),
+                  ],
+                  onChanged: (v) => setState(() => _selectedSupplierId = v),
+                ),
+              ),
+            ),
           ]),
           const SizedBox(height: 10),
           Row(children: [

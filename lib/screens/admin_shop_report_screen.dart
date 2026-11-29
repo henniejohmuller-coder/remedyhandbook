@@ -334,6 +334,38 @@ class _OrderCard extends StatelessWidget {
     required this.statuses, required this.isSelected, required this.onToggleSelect,
   });
 
+  // Groups order_items by supplier name (falls back to 'Unknown Supplier')
+  static Map<String, List<Map<String,dynamic>>> _groupBySupplier(List items) {
+    final Map<String, List<Map<String,dynamic>>> groups = {};
+    for (final item in items) {
+      final key = item['supplier_name']?.toString().isNotEmpty == true
+          ? item['supplier_name'].toString()
+          : 'Unknown Supplier';
+      groups.putIfAbsent(key, () => []).add(item as Map<String,dynamic>);
+    }
+    return groups;
+  }
+
+  static String _deliveryText(Map<String, dynamic> order) {
+    final deliveryType = order['delivery_type']?.toString() ?? '';
+    if (deliveryType == 'pudo') {
+      final pointName = order['pudo_point_name']?.toString()
+          ?? order['address']?.toString() ?? '';
+      final city    = order['city']?.toString() ?? '';
+      final service = order['courier_service']?.toString() ?? '';
+      final isKiosk = service.toLowerCase().contains('kiosk')
+          || service.toLowerCase().contains('counter');
+      return '📦 PUDO ${isKiosk ? 'Kiosk' : 'Locker'}: $pointName${city.isNotEmpty ? ', $city' : ''}';
+    }
+    final parts = [
+      order['address']?.toString() ?? '',
+      order['city']?.toString() ?? '',
+      order['postal_code']?.toString() ?? '',
+      order['country']?.toString() ?? '',
+    ].where((s) => s.isNotEmpty).join(', ');
+    return '🚪 To My Door: $parts';
+  }
+
   Color _statusColor(String s) {
     switch (s) {
       case 'paid':       return Colors.blue;
@@ -411,98 +443,90 @@ class _OrderCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Builder(builder: (context) {
-              final deliveryType = order['delivery_type']?.toString() ?? '';
-              final isPudo = deliveryType == 'pudo';
-              if (isPudo) {
-                final pointName = order['pudo_point_name']?.toString()
-                    ?? order['address']?.toString() ?? '';
-                final city      = order['city']?.toString() ?? '';
-                final service   = order['courier_service']?.toString() ?? '';
-                final isKiosk   = service.toLowerCase().contains('kiosk')
-                    || service.toLowerCase().contains('counter');
-                final typeLabel = isKiosk ? 'Kiosk' : 'Locker';
-                return Text(
-                  '📦 PUDO $typeLabel: $pointName${city.isNotEmpty ? ', $city' : ''}',
-                  style: AppTextStyles.caption,
-                );
-              } else {
-                final addr     = order['address']?.toString() ?? '';
-                final city     = order['city']?.toString() ?? '';
-                final postal   = order['postal_code']?.toString() ?? '';
-                final country  = order['country']?.toString() ?? '';
-                final parts    = [addr, city, postal, country]
-                    .where((s) => s.isNotEmpty).join(', ');
-                return Text('🚪 To My Door: $parts', style: AppTextStyles.caption);
-              }
-            }),
+            Text(_deliveryText(order), style: AppTextStyles.caption),
             Text('Email: ${order['email']??''}   Phone: ${order['phone']??''}',
                 style: AppTextStyles.caption),
             const SizedBox(height: 8),
-            Table(
-              columnWidths: const {
-                0: FlexColumnWidth(2.2), 1: FlexColumnWidth(0.6),
-                2: FlexColumnWidth(1.0), 3: FlexColumnWidth(1.2),
-                4: FlexColumnWidth(1.0), 5: FlexColumnWidth(1.2),
-                6: FlexColumnWidth(1.1), 7: FlexColumnWidth(0.8),
-              },
-              children: [
-                TableRow(
-                  decoration: BoxDecoration(color: AppColors.background),
-                  children: ['Product','Qty','Cost','Tot cost','Sell','Tot sell','Margin','Supp paid']
-                      .map((h) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                            child: Text(h, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700)),
-                          )).toList(),
+            // Group items by supplier
+            ..._groupBySupplier(items).entries.map((entry) {
+              final supplierLabel = entry.key;
+              final supplierItems = entry.value;
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  margin: const EdgeInsets.only(top: 6, bottom: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.dark.withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(6)),
+                  child: Text('🏭 $supplierLabel',
+                      style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.dark)),
                 ),
-                ...items.map((item) {
-                  final qty       = (item['quantity'] ?? 1) as num;
-                  final sell      = (item['unit_price'] ?? 0) as num;
-                  final cost      = (item['cost_price'] ?? 0) as num;
-                  final totalCost = cost * qty;
-                  final totalSell = sell * qty;
-                  final margin    = (sell - cost) * qty;
-                  final itemId    = item['id']?.toString() ?? '';
-                  final paid      = supplierPaidMap[itemId] ?? (item['supplier_paid'] == true);
-                  return TableRow(children: [
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text(item['product_name']??'', style: AppTextStyles.body)),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('$qty', style: AppTextStyles.body)),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('R${cost.toStringAsFixed(0)}', style: AppTextStyles.body)),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('R${totalCost.toStringAsFixed(0)}',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.red))),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('R${sell.toStringAsFixed(0)}', style: AppTextStyles.body)),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('R${totalSell.toStringAsFixed(0)}',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.green))),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Text('R${margin.toStringAsFixed(0)}',
-                            style: TextStyle(fontSize: 12,
-                                color: margin >= 0 ? Colors.green : Colors.red,
-                                fontWeight: FontWeight.w600))),
-                    GestureDetector(
-                      onTap: () => onSupplierPaidToggle(itemId, paid),
-                      child: Container(
-                        margin: const EdgeInsets.all(3),
-                        width: 22, height: 22,
-                        decoration: BoxDecoration(
-                          color: paid ? Colors.green : Colors.transparent,
-                          border: Border.all(
-                              color: paid ? Colors.green : Colors.grey.shade400, width: 2),
-                          borderRadius: BorderRadius.circular(4)),
-                        child: paid
-                            ? const Icon(Icons.check, size: 14, color: Colors.white)
-                            : null,
-                      ),
+                Table(
+                  columnWidths: const {
+                    0: FlexColumnWidth(2.2), 1: FlexColumnWidth(0.6),
+                    2: FlexColumnWidth(1.0), 3: FlexColumnWidth(1.2),
+                    4: FlexColumnWidth(1.0), 5: FlexColumnWidth(1.2),
+                    6: FlexColumnWidth(1.1), 7: FlexColumnWidth(0.8),
+                  },
+                  children: [
+                    TableRow(
+                      decoration: BoxDecoration(color: AppColors.background),
+                      children: ['Product','Qty','Cost','Tot cost','Sell','Tot sell','Margin','Supp paid']
+                          .map((h) => Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                                child: Text(h, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700)),
+                              )).toList(),
                     ),
-                  ]);
-                }),
-              ],
-            ),
+                    ...supplierItems.map((item) {
+                      final qty       = (item['quantity'] ?? 1) as num;
+                      final sell      = (item['unit_price'] ?? 0) as num;
+                      final cost      = (item['cost_price'] ?? 0) as num;
+                      final totalCost = cost * qty;
+                      final totalSell = sell * qty;
+                      final margin    = (sell - cost) * qty;
+                      final itemId    = item['id']?.toString() ?? '';
+                      final paid      = supplierPaidMap[itemId] ?? (item['supplier_paid'] == true);
+                      return TableRow(children: [
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text(item['product_name']??'', style: AppTextStyles.body)),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('$qty', style: AppTextStyles.body)),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('R${cost.toStringAsFixed(0)}', style: AppTextStyles.body)),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('R${totalCost.toStringAsFixed(0)}',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.red))),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('R${sell.toStringAsFixed(0)}', style: AppTextStyles.body)),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('R${totalSell.toStringAsFixed(0)}',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.green))),
+                        Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                            child: Text('R${margin.toStringAsFixed(0)}',
+                                style: TextStyle(fontSize: 12,
+                                    color: margin >= 0 ? Colors.green : Colors.red,
+                                    fontWeight: FontWeight.w600))),
+                        GestureDetector(
+                          onTap: () => onSupplierPaidToggle(itemId, paid),
+                          child: Container(
+                            margin: const EdgeInsets.all(3),
+                            width: 22, height: 22,
+                            decoration: BoxDecoration(
+                              color: paid ? Colors.green : Colors.transparent,
+                              border: Border.all(
+                                  color: paid ? Colors.green : Colors.grey.shade400, width: 2),
+                              borderRadius: BorderRadius.circular(4)),
+                            child: paid
+                                ? const Icon(Icons.check, size: 14, color: Colors.white)
+                                : null,
+                          ),
+                        ),
+                      ]);
+                    }),
+                  ],
+                ),
+              ]);
+            }),
             const Divider(height: 12),
             Row(children: [
               Container(width: 8, height: 8,
