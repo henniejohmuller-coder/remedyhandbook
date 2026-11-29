@@ -27,7 +27,7 @@ serve(async (req) => {
 
   try {
     // TODO: Move back to secret once Supabase restores secret storage
-    const apiKey = Deno.env.get('COURIER_GUY_API_KEY') || '56913188326c43d2a471499d63589c55';
+    const apiKey = Deno.env.get('COURIER_GUY_API_KEY') || '5abd4a09acb541988e2840ba45504899';
 
     const collectionAddress = (() => {
       const raw = Deno.env.get('COLLECTION_ADDRESS_JSON');
