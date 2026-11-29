@@ -794,12 +794,12 @@ class _ToggleCard extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
         decoration: BoxDecoration(
-          color: active ? AppColors.primary : const Color(0xFF2A2A2A),
+          color: active ? AppColors.primary : const Color(0xFF4A4A4A),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: active ? AppColors.primary : Colors.white24,
+            color: active ? AppColors.primary : const Color(0xFF4A4A4A),
             width: 1.5,
           ),
         ),
