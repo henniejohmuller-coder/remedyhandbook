@@ -4,6 +4,11 @@ import '../widgets/shared_widgets.dart';
 import '../services/supabase_service.dart';
 import '../utils/csv_download.dart';
 
+// ── Supplier collection addresses ────────────────────────────────────────────
+// Default: DS International (used until per-order supplier logic is implemented)
+const _defaultCollectionAddress =
+    '8 Handel Road, Ormonde, Johannesburg, 2091';
+
 class AdminPurchaseReportScreen extends StatefulWidget {
   const AdminPurchaseReportScreen({super.key});
   @override
@@ -16,6 +21,8 @@ class _AdminPurchaseReportScreenState extends State<AdminPurchaseReportScreen> {
   String _statusFilter = 'All';
   String _txnSearch = '';
   final _txnController = TextEditingController();
+  // Lifted supplier_paid state — persists across scroll
+  final Map<String, bool> _supplierPaid = {};
   final List<String> _statuses = ['All','paid','processing','shipped','delivered','cancelled'];
 
   @override void initState() { super.initState(); _loadOrders(); }
@@ -27,11 +34,37 @@ class _AdminPurchaseReportScreenState extends State<AdminPurchaseReportScreen> {
       final data = await SupabaseService.supabase
           .from('orders').select('*, order_items(*)')
           .order('transaction_number', ascending: false);
-      setState(() { _orders = List<Map<String,dynamic>>.from(data); _loading = false; });
+      final orders = List<Map<String,dynamic>>.from(data);
+      // Seed supplier paid state from DB
+      for (final o in orders) {
+        final items = (o['order_items'] as List?) ?? [];
+        for (final i in items) {
+          final id = i['id']?.toString() ?? '';
+          if (!_supplierPaid.containsKey(id)) {
+            _supplierPaid[id] = i['supplier_paid'] == true;
+          }
+        }
+      }
+      setState(() { _orders = orders; _loading = false; });
     } catch (e) {
       setState(() => _loading = false);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+    }
+  }
+
+  Future<void> _toggleSupplierPaid(String itemId, bool current) async {
+    final newVal = !current;
+    setState(() => _supplierPaid[itemId] = newVal);
+    try {
+      await SupabaseService.supabase
+          .from('order_items')
+          .update({'supplier_paid': newVal})
+          .eq('id', itemId);
+    } catch (e) {
+      setState(() => _supplierPaid[itemId] = current);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Update failed: $e'), backgroundColor: Colors.red));
     }
   }
 
@@ -54,18 +87,21 @@ class _AdminPurchaseReportScreenState extends State<AdminPurchaseReportScreen> {
   });
 
   Future<void> _exportCsv() async {
-    final lines = ['TXN Ref,Date,Customer,Email,Phone,Address,City,Postal,Country,Product,Qty,Cost,Total cost,Supplier paid'];
+    final lines = ['TXN Ref,Date,Customer,Email,Phone,Delivery,Collection address,Product,Qty,Cost,Total cost,Supplier paid'];
     for (final o in _filtered) {
       final items = (o['order_items'] as List?) ?? [];
       final date = (o['created_at'] ?? '').toString().substring(0, 10);
+      final delivery = _deliveryLabel(o);
       for (final i in items) {
         final qty  = (i['quantity'] ?? 1) as num;
         final cost = (i['cost_price'] ?? 0) as num;
-        final supplierPaid = i['supplier_paid'] == true ? 'Paid' : 'Pending';
+        final itemId = i['id']?.toString() ?? '';
+        final paid = _supplierPaid[itemId] ?? (i['supplier_paid'] == true);
         lines.add([
           o['txn_ref']??'', date, o['full_name']??'', o['email']??'', o['phone']??'',
-          o['address']??'', o['city']??'', o['postal_code']??'', o['country']??'',
-          i['product_name']??'', qty, cost, (cost*qty), supplierPaid,
+          delivery, _defaultCollectionAddress,
+          i['product_name']??'', qty, cost, (cost*qty),
+          paid ? 'Paid' : 'Pending',
         ].map((v) { final s=v.toString(); return s.contains(',')?'"$s"':s; }).join(','));
       }
     }
@@ -73,6 +109,27 @@ class _AdminPurchaseReportScreenState extends State<AdminPurchaseReportScreen> {
     final path = await downloadCsv(lines.join('\n'), 'purchase_report_$ts.csv');
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(path != null ? 'Saved: $path' : 'Report exported'), backgroundColor: Colors.green));
+  }
+
+  static String _deliveryLabel(Map<String, dynamic> order) {
+    final deliveryType = order['delivery_type']?.toString() ?? '';
+    if (deliveryType == 'pudo') {
+      final pointName = order['pudo_point_name']?.toString()
+          ?? order['address']?.toString() ?? '';
+      final city      = order['city']?.toString() ?? '';
+      final service   = order['courier_service']?.toString() ?? '';
+      final isKiosk   = service.toLowerCase().contains('kiosk')
+          || service.toLowerCase().contains('counter');
+      final typeLabel = isKiosk ? 'Kiosk' : 'Locker';
+      return 'PUDO $typeLabel: $pointName${city.isNotEmpty ? ', $city' : ''}';
+    }
+    final parts = [
+      order['address']?.toString() ?? '',
+      order['city']?.toString() ?? '',
+      order['postal_code']?.toString() ?? '',
+      order['country']?.toString() ?? '',
+    ].where((s) => s.isNotEmpty).join(', ');
+    return 'To My Door: $parts';
   }
 
   @override
@@ -140,7 +197,11 @@ class _AdminPurchaseReportScreenState extends State<AdminPurchaseReportScreen> {
                   child: ListView.builder(
                     padding: const EdgeInsets.all(12),
                     itemCount: _filtered.length,
-                    itemBuilder: (_, i) => _PurchaseOrderCard(order: _filtered[i]),
+                    itemBuilder: (_, i) => _PurchaseOrderCard(
+                      order: _filtered[i],
+                      supplierPaidMap: _supplierPaid,
+                      onSupplierPaidToggle: _toggleSupplierPaid,
+                    ),
                   ),
                 ),
         ),
@@ -169,7 +230,34 @@ class _SummaryCard extends StatelessWidget {
 
 class _PurchaseOrderCard extends StatelessWidget {
   final Map<String,dynamic> order;
-  const _PurchaseOrderCard({required this.order});
+  final Map<String,bool> supplierPaidMap;
+  final Function(String, bool) onSupplierPaidToggle;
+
+  const _PurchaseOrderCard({
+    required this.order,
+    required this.supplierPaidMap,
+    required this.onSupplierPaidToggle,
+  });
+
+  static String _deliveryLabel(Map<String, dynamic> order) {
+    final deliveryType = order['delivery_type']?.toString() ?? '';
+    if (deliveryType == 'pudo') {
+      final pointName = order['pudo_point_name']?.toString()
+          ?? order['address']?.toString() ?? '';
+      final city      = order['city']?.toString() ?? '';
+      final service   = order['courier_service']?.toString() ?? '';
+      final isKiosk   = service.toLowerCase().contains('kiosk')
+          || service.toLowerCase().contains('counter');
+      return 'PUDO ${isKiosk ? 'Kiosk' : 'Locker'}: $pointName${city.isNotEmpty ? ', $city' : ''}';
+    }
+    final parts = [
+      order['address']?.toString() ?? '',
+      order['city']?.toString() ?? '',
+      order['postal_code']?.toString() ?? '',
+      order['country']?.toString() ?? '',
+    ].where((s) => s.isNotEmpty).join(', ');
+    return parts;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -212,28 +300,41 @@ class _PurchaseOrderCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('📦 ${order['address']}, ${order['city']}, ${order['postal_code']}, ${order['country']}',
-                style: AppTextStyles.caption),
+            // Delivery address (customer)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('🚚 Deliver to:  ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+              Expanded(child: Text(_deliveryLabel(order), style: AppTextStyles.caption)),
+            ]),
+            const SizedBox(height: 4),
+            // Collection address (supplier)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('🏭 Collect from: ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+              Expanded(child: Text(_defaultCollectionAddress, style: AppTextStyles.caption)),
+            ]),
+            const SizedBox(height: 4),
             Text('📧 ${order['email']??''}  📞 ${order['phone']??''}', style: AppTextStyles.caption),
             const SizedBox(height: 8),
+            // Items table
             Table(
               columnWidths: const {
-                0: FlexColumnWidth(3), 1: FlexColumnWidth(0.8),
-                2: FlexColumnWidth(1.3), 3: FlexColumnWidth(1.5), 4: FlexColumnWidth(1.3),
+                0: FlexColumnWidth(2.8), 1: FlexColumnWidth(0.7),
+                2: FlexColumnWidth(1.2), 3: FlexColumnWidth(1.4),
+                4: FlexColumnWidth(1.1),
               },
               children: [
                 TableRow(
                   decoration: BoxDecoration(color: AppColors.background),
-                  children: ['Product','Qty','Cost','Total cost','Supplier paid']
+                  children: ['Product','Qty','Cost','Total','Supp paid']
                       .map((h) => Padding(
                             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
                             child: Text(h, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
                           )).toList(),
                 ),
                 ...items.map((item) {
-                  final qty  = (item['quantity'] ?? 1) as num;
-                  final cost = (item['cost_price'] ?? 0) as num;
-                  final paid = item['supplier_paid'] == true;
+                  final qty    = (item['quantity'] ?? 1) as num;
+                  final cost   = (item['cost_price'] ?? 0) as num;
+                  final itemId = item['id']?.toString() ?? '';
+                  final paid   = supplierPaidMap[itemId] ?? (item['supplier_paid'] == true);
                   return TableRow(children: [
                     Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
                         child: Text(item['product_name']??'', style: AppTextStyles.body)),
@@ -243,21 +344,40 @@ class _PurchaseOrderCard extends StatelessWidget {
                         child: Text('R${cost.toStringAsFixed(0)}', style: AppTextStyles.body)),
                     Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
                         child: Text('R${(cost*qty).toStringAsFixed(0)}',
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.red))),
-                    Padding(padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: paid ? Colors.green.withOpacity(0.15) : Colors.orange.withOpacity(0.15),
-                            borderRadius: BorderRadius.circular(6)),
-                          child: Text(paid ? '✓ Paid' : 'Pending',
-                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
-                                  color: paid ? Colors.green : Colors.orange)),
-                        )),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.red))),
+                    // Interactive tick box
+                    GestureDetector(
+                      onTap: () => onSupplierPaidToggle(itemId, paid),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
+                        child: Row(children: [
+                          Container(
+                            width: 20, height: 20,
+                            decoration: BoxDecoration(
+                              color: paid ? Colors.green : Colors.transparent,
+                              border: Border.all(
+                                  color: paid ? Colors.green : Colors.grey.shade400, width: 2),
+                              borderRadius: BorderRadius.circular(4)),
+                            child: paid
+                                ? const Icon(Icons.check, size: 13, color: Colors.white)
+                                : null,
+                          ),
+                        ]),
+                      ),
+                    ),
                   ]);
                 }),
               ],
             ),
+            const Divider(height: 12),
+            // Legend
+            Row(children: [
+              Container(width: 7, height: 7,
+                  decoration: const BoxDecoration(color: Colors.green, shape: BoxShape.circle)),
+              const SizedBox(width: 4),
+              const Text('Supplier paid = we have paid our supplier',
+                  style: TextStyle(fontSize: 9, color: AppColors.textSecondary)),
+            ]),
             const Divider(height: 12),
             Row(mainAxisAlignment: MainAxisAlignment.end, children: [
               const Text('Total cost to purchase: ', style: AppTextStyles.caption),
