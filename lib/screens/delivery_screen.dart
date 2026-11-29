@@ -307,8 +307,6 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                     _TypeChip(label: 'Locker',  value: 'locker',  group: _pudoType, onTap: (v) => setState(() => _pudoType = v)),
                     const SizedBox(width: 8),
                     _TypeChip(label: 'Kiosk',   value: 'counter', group: _pudoType, onTap: (v) => setState(() => _pudoType = v)),
-                    const SizedBox(width: 8),
-                    _TypeChip(label: 'All',     value: 'all',     group: _pudoType, onTap: (v) => setState(() => _pudoType = v)),
                   ]),
                   const SizedBox(height: 10),
 
