@@ -796,10 +796,10 @@ class _ToggleCard extends StatelessWidget {
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 20),
         decoration: BoxDecoration(
-          color: active ? AppColors.primary : const Color(0xFF4A4A4A),
+          color: active ? AppColors.primary : const Color(0xFF6B6B6B),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: active ? AppColors.primary : const Color(0xFF4A4A4A),
+            color: active ? AppColors.primary : const Color(0xFF6B6B6B),
             width: 1.5,
           ),
         ),
