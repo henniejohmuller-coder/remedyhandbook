@@ -620,9 +620,6 @@ class _QuoteTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final breakdown = quote.supplierBreakdown;
-    final hasBreakdown = breakdown != null && breakdown.length > 1;
-
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -633,41 +630,19 @@ class _QuoteTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: selected ? AppColors.primary : Colors.grey.shade200, width: selected ? 1.5 : 1),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(quote.serviceName, style: AppTextStyles.heading3),
-              if (quote.dimensions != null) ...[
-                const SizedBox(height: 2),
-                Text(quote.dimensions!, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
-              ] else if (quote.deliveryDays != null)
-                Text(quote.deliveryDays!, style: AppTextStyles.caption),
-            ])),
-            Text('R${quote.price.toStringAsFixed(2)}', style: AppTextStyles.heading3),
-            const SizedBox(width: 8),
-            Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                color: selected ? AppColors.dark : AppColors.textSecondary, size: 20),
-          ]),
-          if (hasBreakdown) ...[
-            const SizedBox(height: 8),
-            const Divider(height: 1, thickness: 1),
-            const SizedBox(height: 6),
-            ...breakdown!.map((b) {
-              final name  = b['supplierName']?.toString() ?? b['name']?.toString() ?? '';
-              final price = ((b['price'] ?? 0) as num).toDouble();
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 3),
-                child: Row(children: [
-                  const Icon(Icons.warehouse_outlined, size: 12, color: AppColors.textSecondary),
-                  const SizedBox(width: 5),
-                  Expanded(child: Text(name,
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary))),
-                  Text('R${price.toStringAsFixed(2)}',
-                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
-                ]),
-              );
-            }),
-          ],
+        child: Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(quote.serviceName, style: AppTextStyles.heading3),
+            if (quote.dimensions != null) ...[
+              const SizedBox(height: 2),
+              Text(quote.dimensions!, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
+            ] else if (quote.deliveryDays != null)
+              Text(quote.deliveryDays!, style: AppTextStyles.caption),
+          ])),
+          Text('R${quote.price.toStringAsFixed(2)}', style: AppTextStyles.heading3),
+          const SizedBox(width: 8),
+          Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+              color: selected ? AppColors.dark : AppColors.textSecondary, size: 20),
         ]),
       ),
     );
