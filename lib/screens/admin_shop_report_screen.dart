@@ -506,19 +506,22 @@ class _OrderCard extends StatelessWidget {
                                 style: TextStyle(fontSize: 12,
                                     color: margin >= 0 ? Colors.green : Colors.red,
                                     fontWeight: FontWeight.w600))),
-                        GestureDetector(
-                          onTap: () => onSupplierPaidToggle(itemId, paid),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
                           child: Container(
-                            margin: const EdgeInsets.all(3),
-                            width: 22, height: 22,
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                             decoration: BoxDecoration(
-                              color: paid ? Colors.green : Colors.transparent,
-                              border: Border.all(
-                                  color: paid ? Colors.green : Colors.grey.shade400, width: 2),
-                              borderRadius: BorderRadius.circular(4)),
-                            child: paid
-                                ? const Icon(Icons.check, size: 14, color: Colors.white)
-                                : null,
+                              color: paid ? Colors.green.shade100 : Colors.orange.shade100,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              paid ? 'Paid' : 'Pending',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: paid ? Colors.green.shade800 : Colors.orange.shade800,
+                              ),
+                            ),
                           ),
                         ),
                       ]);
@@ -540,7 +543,7 @@ class _OrderCard extends StatelessWidget {
               Container(width: 8, height: 8,
                   decoration: const BoxDecoration(color: Colors.green, shape: BoxShape.circle)),
               const SizedBox(width: 4),
-              const Text('Supplier paid = we have paid our supplier',
+              const Text('Supplier paid: Paid = supplier invoiced · Pending = awaiting payment',
                   style: TextStyle(fontSize: 9, color: AppColors.textSecondary)),
             ]),
             const Divider(height: 12),
