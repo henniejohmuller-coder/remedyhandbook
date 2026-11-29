@@ -1,6 +1,7 @@
 // Bob Go API — pickup points proxy
-// GET /v2/pickup-points
-// Returns normalized PickupPoint-compatible JSON for Bob Box lockers and Pargo collection points.
+// Bob Go does NOT support text search — requires lat/lng coordinates.
+// This function geocodes the search text via OSM Nominatim, then
+// queries Bob Go by coordinates.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 
@@ -8,23 +9,6 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
-
-interface BobGoPickupPoint {
-  id:              number;
-  name:            string;
-  code:            string;
-  provider_slug:   string; // 'bobbox' | 'pargo'
-  type:            string; // 'locker' | 'kiosk' | 'store'
-  address:         string;
-  suburb:          string;
-  city:            string;
-  province:        string;
-  postal_code:     string;
-  country:         string;
-  lat:             number | null;
-  lng:             number | null;
-  operating_hours: string | null;
-}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -36,46 +20,96 @@ serve(async (req) => {
     const baseUrl = Deno.env.get('BOBGO_BASE_URL') ?? 'https://api.bobgo.co.za/v2';
 
     if (!apiKey) {
-      return new Response(JSON.stringify({ error: 'BOBGO_API_KEY not configured' }), {
+      return new Response(JSON.stringify({ error: 'BOBGO_API_KEY not configured', pickup_points: [] }), {
         status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
       });
     }
 
+    // Read params from POST body or URL
+    let search = '', providerSlug = '', type = '';
+    let lat: number | null = null, lng: number | null = null;
     const url = new URL(req.url);
-    const search        = url.searchParams.get('search') ?? '';
-    const providerSlug  = url.searchParams.get('provider') ?? '';   // 'bobbox' | 'pargo' | '' (all)
-    const type          = url.searchParams.get('type') ?? '';        // 'locker' | 'kiosk' | ''
 
-    // Build Bob Go query params
+    if (req.method === 'POST') {
+      try {
+        const body = await req.json();
+        search       = body?.search      ?? '';
+        providerSlug = body?.provider    ?? '';
+        type         = body?.type        ?? '';
+        lat          = body?.lat         ?? null;
+        lng          = body?.lng         ?? null;
+      } catch { /* fall through */ }
+    } else {
+      search       = url.searchParams.get('search')   ?? '';
+      providerSlug = url.searchParams.get('provider') ?? '';
+      type         = url.searchParams.get('type')     ?? '';
+      const rawLat = url.searchParams.get('lat');
+      const rawLng = url.searchParams.get('lng');
+      if (rawLat) lat = parseFloat(rawLat);
+      if (rawLng) lng = parseFloat(rawLng);
+    }
+
+    // Step 1: If no coordinates provided, geocode the search text via Nominatim
+    if ((lat === null || lng === null) && search.length > 0) {
+      const geoQuery = encodeURIComponent(`${search}, South Africa`);
+      const geoUrl = `https://nominatim.openstreetmap.org/search?q=${geoQuery}&format=json&limit=1&countrycodes=za`;
+      console.log(`[bobgo-pickup-points] geocoding: ${geoUrl}`);
+
+      const geoRes = await fetch(geoUrl, {
+        headers: { 'User-Agent': 'RemedyHandbook/1.0 (dispatch@willowwellness.co.za)' },
+      });
+
+      if (geoRes.ok) {
+        const geoData = await geoRes.json().catch(() => []);
+        if (Array.isArray(geoData) && geoData.length > 0) {
+          lat = parseFloat(geoData[0].lat);
+          lng = parseFloat(geoData[0].lon);
+          console.log(`[bobgo-pickup-points] geocoded "${search}" → lat=${lat} lng=${lng}`);
+        } else {
+          console.log(`[bobgo-pickup-points] geocode returned no results for "${search}"`);
+        }
+      } else {
+        console.log(`[bobgo-pickup-points] geocode failed: ${geoRes.status}`);
+      }
+    }
+
+    // Step 2: Query Bob Go pickup points by lat/lng
     const params = new URLSearchParams();
-    if (search)       params.set('search', search);
+    if (lat !== null && lng !== null) {
+      params.set('lat', String(lat));
+      params.set('lng', String(lng));
+    }
     if (providerSlug) params.set('provider_slug', providerSlug);
+    params.set('limit', '20');
 
-    const bobGoRes = await fetch(`${baseUrl}/pickup-points?${params.toString()}`, {
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type':  'application/json',
-      },
+    const fetchUrl = `${baseUrl}/pickup-points?${params.toString()}`;
+    console.log(`[bobgo-pickup-points] fetching: ${fetchUrl}`);
+
+    const bobGoRes = await fetch(fetchUrl, {
+      headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     });
 
+    const rawText = await bobGoRes.text();
+    console.log(`[bobgo-pickup-points] status=${bobGoRes.status} body_preview=${rawText.slice(0, 300)}`);
+
     if (!bobGoRes.ok) {
-      const errText = await bobGoRes.text().catch(() => '');
-      console.log('BobGo pickup-points error:', bobGoRes.status, errText);
       return new Response(JSON.stringify({ error: `BobGo error: ${bobGoRes.status}`, pickup_points: [] }), {
         status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
       });
     }
 
-    const data = await bobGoRes.json().catch(() => ({}));
-    const rawPoints: BobGoPickupPoint[] = Array.isArray(data?.pickup_points)
-      ? data.pickup_points
+    let data: Record<string, unknown>;
+    try { data = JSON.parse(rawText); } catch { data = {}; }
+
+    type RawPoint = Record<string, unknown>;
+    const rawPoints: RawPoint[] = Array.isArray(data?.pickup_points)
+      ? data.pickup_points as RawPoint[]
       : Array.isArray(data)
-        ? data
+        ? data as unknown as RawPoint[]
         : [];
 
-    // Normalize to PickupPoint model
-    // PickupPoint: { id, name, address, city, type (locker/counter) }
-    // We store provider_slug in type for routing
+    console.log(`[bobgo-pickup-points] got ${rawPoints.length} points`);
+
     let points = rawPoints.map((p) => ({
       id:              String(p.id),
       name:            p.name,
@@ -83,7 +117,7 @@ serve(async (req) => {
       city:            p.city,
       province:        p.province,
       postal_code:     p.postal_code,
-      type:            resolveType(p.provider_slug, p.type),
+      type:            resolveType(String(p.provider_slug ?? ''), String(p.type ?? '')),
       provider_slug:   p.provider_slug,
       bobgo_type:      p.type,
       location_id:     p.id,
@@ -92,7 +126,7 @@ serve(async (req) => {
       lng:             p.lng,
     }));
 
-    // Apply type filter if requested
+    // Client-side type filter
     if (type) {
       points = points.filter(p => p.type === type || p.bobgo_type === type);
     }
@@ -109,7 +143,6 @@ serve(async (req) => {
   }
 });
 
-/** Map Bob Go provider + type to our PickupPoint type field */
 function resolveType(providerSlug: string, bobgoType: string): string {
   if (providerSlug === 'bobbox') return 'locker';
   if (providerSlug === 'pargo')  return 'counter';
