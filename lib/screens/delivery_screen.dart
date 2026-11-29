@@ -122,9 +122,9 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
       final type = _pudoType == 'all' ? 'locker' : _pudoType;
       final pts  = await CourierGuyService.getPickupPoints(search: q, type: type);
       setState(() { _points = pts; _searchingPoints = false; });
-    } catch (_) {
+    } catch (e) {
       setState(() {
-        _searchError = 'PUDO lookup not available yet. Please use "To my door" delivery for now.';
+        _searchError = 'Could not load PUDO points. Please try again. ($e)';
         _searchingPoints = false;
       });
     }
