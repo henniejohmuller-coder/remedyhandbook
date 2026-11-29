@@ -26,16 +26,28 @@ serve(async (req) => {
     if (lng)     params.set('lng', String(lng));
     if (lat && lng) params.set('order_closest', 'true');
 
-    const cgRes = await fetch(`https://api.shiplogic.com/pickup-points?${params}`, {
+    const url = `https://api.shiplogic.com/pickup-points?${params}`;
+    console.log('Calling Shiplogic:', url);
+    console.log('API key present:', !!apiKey, 'length:', apiKey.length);
+
+    const cgRes = await fetch(url, {
       headers: { 'Authorization': `Bearer ${apiKey}` },
     });
 
-    const data = await cgRes.json();
+    console.log('Shiplogic status:', cgRes.status);
+    const text = await cgRes.text();
+    console.log('Shiplogic response (first 500):', text.substring(0, 500));
+
+    let data: unknown;
+    try { data = JSON.parse(text); }
+    catch { data = { raw: text }; }
+
     return new Response(JSON.stringify(data), {
       status: cgRes.status,
       headers: { ...CORS, 'Content-Type': 'application/json' },
     });
   } catch (err) {
+    console.error('pickup-points error:', String(err));
     return new Response(JSON.stringify({ error: String(err) }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     });
