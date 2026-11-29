@@ -1,7 +1,6 @@
-// CourierGuy / Shiplogic rates proxy
-// Avoids CORS issues by calling the API server-side.
-// Set secret: COURIER_GUY_API_KEY in Supabase dashboard → Edge Functions → Secrets
-// Set secret: COLLECTION_ADDRESS_JSON  (JSON string of your dispatch address)
+// CourierGuy TCG API — rates proxy
+// Base URL: https://api-tcg.co.za
+// POST /rates — returns service level options with pricing
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 
@@ -11,13 +10,14 @@ const CORS = {
 };
 
 // Default collection address — override with COLLECTION_ADDRESS_JSON secret
-const DEFAULT_COLLECTION: Record<string, string> = {
-  street_address: '1 Example Road',
-  suburb:         'Sandton',
-  city:           'Johannesburg',
-  code:           '2196',
-  zone:           'GAU',
-  country:        'ZA',
+const DEFAULT_COLLECTION = {
+  street:      '1 Example Road',
+  suburb:      'Sandton',
+  city:        'Johannesburg',
+  postalCode:  '2196',
+  zone:        'GAU',
+  country:     'ZA',
+  type:        'business',
 };
 
 serve(async (req) => {
@@ -26,7 +26,6 @@ serve(async (req) => {
   }
 
   try {
-    // TODO: Move back to secret once Supabase restores secret storage
     const apiKey = Deno.env.get('COURIER_GUY_API_KEY') || '5abd4a09acb541988e2840ba45504899';
 
     const collectionAddress = (() => {
@@ -36,14 +35,13 @@ serve(async (req) => {
     })();
 
     const body = await req.json();
-    // body must contain: deliveryAddress (D2D) OR pudoPointId (PUDO), plus itemCount
     const { deliveryAddress, pudoPointId, itemCount = 1 } = body;
 
     const parcel = {
-      submitted_length_cm: 30,
-      submitted_width_cm:  25,
-      submitted_height_cm: itemCount > 3 ? 30 : 20,
-      submitted_weight_kg: Math.min(itemCount * 0.5, 5),
+      length: 30,
+      width:  25,
+      height: itemCount > 3 ? 30 : 20,
+      weight: Math.min(itemCount * 0.5, 5),
       packaging: 'parcel',
     };
 
@@ -53,8 +51,8 @@ serve(async (req) => {
     };
 
     if (pudoPointId) {
-      rateBody['delivery_pickup_point_id']       = pudoPointId;
-      rateBody['delivery_pickup_point_provider'] = 'tcg-locker';
+      // PUDO locker: delivery_address is just the terminal_id
+      rateBody['delivery_address'] = { terminal_id: pudoPointId };
     } else if (deliveryAddress) {
       rateBody['delivery_address'] = deliveryAddress;
     } else {
@@ -63,21 +61,31 @@ serve(async (req) => {
       });
     }
 
-    const cgRes = await fetch('https://api.shiplogic.com/rates', {
+    console.log('Calling TCG rates, body:', JSON.stringify(rateBody).substring(0, 300));
+
+    const cgRes = await fetch('https://api-tcg.co.za/rates', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
+        'Content-Type':  'application/json',
       },
       body: JSON.stringify(rateBody),
     });
 
-    const data = await cgRes.json();
+    console.log('TCG rates status:', cgRes.status);
+    const text = await cgRes.text();
+    console.log('TCG rates response (first 500):', text.substring(0, 500));
+
+    let data: unknown;
+    try { data = JSON.parse(text); }
+    catch { data = { raw: text }; }
+
     return new Response(JSON.stringify(data), {
       status: cgRes.status,
       headers: { ...CORS, 'Content-Type': 'application/json' },
     });
   } catch (err) {
+    console.error('courierguy-rates error:', String(err));
     return new Response(JSON.stringify({ error: String(err) }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     });

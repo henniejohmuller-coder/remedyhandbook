@@ -1,8 +1,6 @@
-// CourierGuy / Shiplogic waybill creation proxy
-// Creates a shipment and returns the waybill number and tracking number.
-// Set secret: COURIER_GUY_API_KEY
-// Set secret: COLLECTION_ADDRESS_JSON
-// Optional secret: COLLECTION_CONTACT_JSON
+// CourierGuy TCG API — waybill creation proxy
+// Base URL: https://api-tcg.co.za
+// POST /shipments — creates a shipment and returns waybill/tracking numbers
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 
@@ -12,12 +10,13 @@ const CORS = {
 };
 
 const DEFAULT_COLLECTION = {
-  street_address: '1 Example Road',
-  suburb:         'Sandton',
-  city:           'Johannesburg',
-  code:           '2196',
-  zone:           'GAU',
-  country:        'ZA',
+  street:     '1 Example Road',
+  suburb:     'Sandton',
+  city:       'Johannesburg',
+  postalCode: '2196',
+  zone:       'GAU',
+  country:    'ZA',
+  type:       'business',
 };
 
 const DEFAULT_COLLECTION_CONTACT = {
@@ -32,7 +31,6 @@ serve(async (req) => {
   }
 
   try {
-    // TODO: Move back to secret once Supabase restores secret storage
     const apiKey = Deno.env.get('COURIER_GUY_API_KEY') || '5abd4a09acb541988e2840ba45504899';
 
     const collectionAddress = (() => {
@@ -49,13 +47,12 @@ serve(async (req) => {
 
     const body = await req.json();
     const {
-      orderId,
       serviceCode,
       recipientName,
       recipientPhone,
       recipientEmail,
-      deliveryAddress,   // D2D: { street_address, suburb, city, zone, code, country }
-      pudoPointId,       // PUDO locker ID
+      deliveryAddress,  // D2D address object
+      pudoPointId,      // PUDO locker code e.g. "CG10"
       itemCount = 1,
       orderRef,
     } = body;
@@ -68,17 +65,17 @@ serve(async (req) => {
     }
 
     const parcel = {
-      submitted_length_cm: 30,
-      submitted_width_cm:  25,
-      submitted_height_cm: itemCount > 3 ? 30 : 20,
-      submitted_weight_kg: Math.min(itemCount * 0.5, 5),
+      length: 30,
+      width:  25,
+      height: itemCount > 3 ? 30 : 20,
+      weight: Math.min(itemCount * 0.5, 5),
       packaging: 'parcel',
       description: 'Herbal Products',
     };
 
     const shipmentBody: Record<string, unknown> = {
       service_level_code:   serviceCode,
-      special_instructions: orderRef ? `Order ${orderRef}` : undefined,
+      customer_reference:   orderRef ?? undefined,
       collection_address:   collectionAddress,
       collection_contact:   collectionContact,
       delivery_contact: {
@@ -90,13 +87,14 @@ serve(async (req) => {
     };
 
     if (pudoPointId) {
-      shipmentBody['delivery_pickup_point_id']       = pudoPointId;
-      shipmentBody['delivery_pickup_point_provider'] = 'tcg-locker';
+      shipmentBody['delivery_address'] = { terminal_id: pudoPointId };
     } else {
       shipmentBody['delivery_address'] = deliveryAddress;
     }
 
-    const cgRes = await fetch('https://api.shiplogic.com/shipments', {
+    console.log('Creating TCG shipment, body:', JSON.stringify(shipmentBody).substring(0, 400));
+
+    const cgRes = await fetch('https://api-tcg.co.za/shipments', {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${apiKey}`,
@@ -105,25 +103,29 @@ serve(async (req) => {
       body: JSON.stringify(shipmentBody),
     });
 
-    const data = await cgRes.json();
+    console.log('TCG shipments status:', cgRes.status);
+    const text = await cgRes.text();
+    console.log('TCG shipments response (first 500):', text.substring(0, 500));
+
+    let data: Record<string, unknown>;
+    try { data = JSON.parse(text); }
+    catch { data = { raw: text }; }
 
     if (!cgRes.ok) {
-      console.error('Shiplogic error', cgRes.status, JSON.stringify(data));
-      return new Response(JSON.stringify({ error: data?.message ?? 'Shiplogic error', details: data }), {
+      return new Response(JSON.stringify({ error: 'TCG shipment error', details: data }), {
         status: cgRes.status, headers: { ...CORS, 'Content-Type': 'application/json' },
       });
     }
 
-    // Extract waybill & tracking
-    const waybillNumber  = data.shipment_reference ?? data.waybill ?? data.id ?? null;
-    const trackingNumber = data.tracking_reference ?? waybillNumber;
+    const waybillNumber  = (data['waybill_number'] ?? data['shipment_reference'] ?? data['id'] ?? null)?.toString() ?? null;
+    const trackingNumber = (data['tracking_reference'] ?? waybillNumber)?.toString() ?? null;
 
     return new Response(
       JSON.stringify({ waybillNumber, trackingNumber, raw: data }),
       { status: 200, headers: { ...CORS, 'Content-Type': 'application/json' } },
     );
   } catch (err) {
-    console.error('courierguy-waybill error', err);
+    console.error('courierguy-waybill error:', String(err));
     return new Response(JSON.stringify({ error: String(err) }), {
       status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
     });

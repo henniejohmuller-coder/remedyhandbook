@@ -1,5 +1,6 @@
-// CourierGuy / Shiplogic pickup-points proxy (lockers & kiosks)
-// Set secret: COURIER_GUY_API_KEY in Supabase dashboard → Edge Functions → Secrets
+// CourierGuy TCG Locker API — pickup-points proxy
+// Base URL: https://api-tcg.co.za
+// GET /lockers-data — returns all lockers; filtered server-side by search term
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 
@@ -14,36 +15,57 @@ serve(async (req) => {
   }
 
   try {
-    // TODO: Move back to secret once Supabase restores secret storage
     const apiKey = Deno.env.get('COURIER_GUY_API_KEY') || '5abd4a09acb541988e2840ba45504899';
 
     const body = await req.json();
-    const { search, lat, lng, type = 'locker' } = body;
+    const { search = '', type = 'locker' } = body;
 
-    const params = new URLSearchParams({ type });
-    if (search)  params.set('search', search);
-    if (lat)     params.set('lat', String(lat));
-    if (lng)     params.set('lng', String(lng));
-    if (lat && lng) params.set('order_closest', 'true');
+    console.log('Fetching TCG lockers-data, search:', search, 'type:', type);
 
-    const url = `https://api.shiplogic.com/pickup-points?${params}`;
-    console.log('Calling Shiplogic:', url);
-    console.log('API key present:', !!apiKey, 'length:', apiKey.length);
-
-    const cgRes = await fetch(url, {
+    // Try with Bearer auth first; TCG docs don't specify auth for this endpoint
+    const cgRes = await fetch('https://api-tcg.co.za/lockers-data', {
       headers: { 'Authorization': `Bearer ${apiKey}` },
     });
 
-    console.log('Shiplogic status:', cgRes.status);
+    console.log('TCG lockers-data status:', cgRes.status);
     const text = await cgRes.text();
-    console.log('Shiplogic response (first 500):', text.substring(0, 500));
+    console.log('Response (first 300):', text.substring(0, 300));
 
-    let data: unknown;
-    try { data = JSON.parse(text); }
-    catch { data = { raw: text }; }
+    if (!cgRes.ok) {
+      return new Response(JSON.stringify({ error: `TCG API error ${cgRes.status}`, raw: text }), {
+        status: cgRes.status, headers: { ...CORS, 'Content-Type': 'application/json' },
+      });
+    }
 
-    return new Response(JSON.stringify(data), {
-      status: cgRes.status,
+    const all = JSON.parse(text) as Record<string, unknown>[];
+
+    // Filter by search term (name, address, town)
+    const q = search.toLowerCase().trim();
+    const filtered = q
+      ? all.filter((l) => {
+          const name    = String(l['name']    ?? '').toLowerCase();
+          const address = String(l['address'] ?? '').toLowerCase();
+          const town    = String((l['place'] as Record<string, unknown>)?.['town'] ?? '').toLowerCase();
+          return name.includes(q) || address.includes(q) || town.includes(q);
+        })
+      : all;
+
+    // Map to shape Flutter's PickupPoint.fromJson expects
+    const points = filtered.slice(0, 30).map((l) => {
+      const place = l['place'] as Record<string, unknown> ?? {};
+      const lockerType = (l['type'] as Record<string, unknown>)?.['name'];
+      return {
+        code:    l['code'],
+        name:    l['name'],
+        address: l['address'],
+        city:    place['town'] ?? '',
+        suburb:  '',
+        type:    lockerType === 'Kiosk' ? 'counter' : 'locker',
+      };
+    });
+
+    return new Response(JSON.stringify(points), {
+      status: 200,
       headers: { ...CORS, 'Content-Type': 'application/json' },
     });
   } catch (err) {
