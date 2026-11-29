@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../services/supabase_service.dart';
-import '../services/courierguy_service.dart';
 import '../services/bobgo_service.dart';
 import '../models/delivery_models.dart';
 import 'order_confirmation_screen.dart';
@@ -221,43 +220,23 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       Map<String, String?> result;
       String deliveryTypeStr;
 
-      if (sel.quote.isBobGo) {
-        // ── Bob Go shipment ──────────────────────────────────────────────
-        result = await BobGoService.createShipment(
-          orderId:              orderId,
-          orderRef:             orderRef,
-          quote:                sel.quote,
-          recipientName:        recipientName,
-          recipientPhone:       recipientPhone,
-          recipientEmail:       recipientEmail,
-          itemCount:            itemCount,
-          pickupPointLocationId: sel.isPickupPoint ? sel.pudoPoint?.location_id : null,
-          street:               sel.street,
-          suburb:               sel.suburb,
-          city:                 sel.city,
-          province:             sel.province,
-          postalCode:           sel.postalCode,
-        );
-        deliveryTypeStr = sel.isPickupPoint ? 'pickup_point' : 'door2door';
-      } else {
-        // ── Courier Guy waybill ──────────────────────────────────────────
-        result = await CourierGuyService.createWaybill(
-          orderId:        orderId,
-          serviceCode:    sel.quote.serviceCode,
-          recipientName:  recipientName,
-          recipientPhone: recipientPhone,
-          recipientEmail: recipientEmail,
-          orderRef:       orderRef,
-          itemCount:      itemCount,
-          pudoPointId:    sel.type == DeliveryType.pudo ? sel.pudoPoint?.id : null,
-          street:         sel.street,
-          suburb:         sel.suburb,
-          city:           sel.city,
-          province:       sel.province,
-          postalCode:     sel.postalCode,
-        );
-        deliveryTypeStr = sel.type == DeliveryType.pudo ? 'pudo' : 'door2door';
-      }
+      // ── Bob Go shipment ────────────────────────────────────────────────
+      result = await BobGoService.createShipment(
+        orderId:               orderId,
+        orderRef:              orderRef,
+        quote:                 sel.quote,
+        recipientName:         recipientName,
+        recipientPhone:        recipientPhone,
+        recipientEmail:        recipientEmail,
+        itemCount:             itemCount,
+        pickupPointLocationId: sel.isPickupPoint ? sel.pudoPoint?.location_id : null,
+        street:                sel.street,
+        suburb:                sel.suburb,
+        city:                  sel.city,
+        province:              sel.province,
+        postalCode:            sel.postalCode,
+      );
+      deliveryTypeStr = sel.isPickupPoint ? 'pickup_point' : 'door2door';
 
       // Persist waybill & tracking on the order row
       final updates = <String, dynamic>{

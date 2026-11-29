@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../models/delivery_models.dart';
-import '../services/courierguy_service.dart';
 import '../services/bobgo_service.dart';
 import '../services/supabase_service.dart';
 import 'checkout_screen.dart';
@@ -156,30 +155,20 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
 
   // ── API calls ─────────────────────────────────────────────────────────────
 
-  /// Searches PUDO points from Courier Guy AND Bob Go in parallel, merges results.
+  /// Searches Bob Go pickup points (Bob Box lockers + Pargo collection points).
   Future<void> _searchPoints() async {
     final q = _searchCtrl.text.trim();
     if (q.length < 3) return;
     setState(() { _searchingPoints = true; _searchError = null; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; });
     try {
-      final cgType = _pudoType == 'all' ? 'locker' : _pudoType;
+      final points = await BobGoService.getPickupPoints(search: q);
 
-      // Parallel fetch from both providers
-      final results = await Future.wait([
-        CourierGuyService.getPickupPoints(search: q, type: cgType).catchError((_) => <PickupPoint>[]),
-        BobGoService.getPickupPoints(search: q).catchError((_) => <PickupPoint>[]),
-      ]);
+      // Filter by selected type if not 'all'
+      final filtered = _pudoType == 'all'
+          ? points
+          : points.where((p) => p.type == _pudoType).toList();
 
-      final cgPoints   = results[0];
-      final bobGoPoints = results[1];
-
-      // Filter BobGo points by selected type if not 'all'
-      final filteredBobGo = _pudoType == 'all'
-          ? bobGoPoints
-          : bobGoPoints.where((p) => p.type == _pudoType).toList();
-
-      final merged = [...cgPoints, ...filteredBobGo];
-      setState(() { _points = merged; _searchingPoints = false; });
+      setState(() { _points = filtered; _searchingPoints = false; });
     } catch (e) {
       setState(() {
         _searchError = 'Could not load pickup points. Please try again. ($e)';
@@ -210,30 +199,18 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
 
     setState(() { _loadingQuote = true; _quoteError = null; _quotes = []; _selectedQuote = null; });
     try {
-      // Fetch from Courier Guy and Bob Go in parallel
-      final results = await Future.wait([
-        CourierGuyService.getD2DQuote(
-          street: street, suburb: suburb, city: city,
-          province: _province, postalCode: postal,
-          itemCount: _itemCount,
-          supplierAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
-        ).catchError((_) => <DeliveryQuote>[]),
-        BobGoService.getD2DQuote(
-          street: street, suburb: suburb, city: city,
-          province: _province, postalCode: postal,
-          itemCount: _itemCount,
-          collectionAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
-        ).catchError((_) => <DeliveryQuote>[]),
-      ]);
+      // Fetch D2D quotes from Bob Go (aggregates multiple couriers)
+      final quotes = await BobGoService.getD2DQuote(
+        street: street, suburb: suburb, city: city,
+        province: _province, postalCode: postal,
+        itemCount: _itemCount,
+        collectionAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
+      );
 
-      // Merge and sort by price ascending
-      final merged = [...results[0], ...results[1]]
-        ..sort((a, b) => a.price.compareTo(b.price));
-
-      if (merged.isEmpty) {
+      if (quotes.isEmpty) {
         setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
       } else {
-        setState(() { _quotes = merged; _selectedQuote = merged.first; _loadingQuote = false; });
+        setState(() { _quotes = quotes; _selectedQuote = quotes.first; _loadingQuote = false; });
       }
     } catch (_) {
       setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
@@ -245,8 +222,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     try {
       List<DeliveryQuote> quotes;
 
-      final isBobGo = point.provider_slug == 'bobbox' || point.provider_slug == 'pargo';
-      if (isBobGo && point.location_id != null) {
+      if (point.location_id != null) {
         // Bob Go pickup point (Bob Box locker or Pargo collection point)
         quotes = await BobGoService.getPickupPointQuote(
           locationId: point.location_id!,
@@ -254,12 +230,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
           collectionAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
         );
       } else {
-        // Courier Guy PUDO (locker or kiosk)
-        quotes = await CourierGuyService.getPudoQuote(
-          pudoPointId: point.id,
-          itemCount: _itemCount,
-          supplierAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
-        );
+        quotes = [];
       }
 
       if (quotes.isEmpty) {
