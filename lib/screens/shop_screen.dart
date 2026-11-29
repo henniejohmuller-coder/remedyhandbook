@@ -55,6 +55,7 @@ class _ShopScreenState extends State<ShopScreen> {
   bool _loading = true;
   double _discountPct = 0;
   final _searchController = TextEditingController();
+  final _scrollController = ScrollController();
 
   @override
   void initState() {
@@ -97,6 +98,7 @@ class _ShopScreenState extends State<ShopScreen> {
   void dispose() {
     ShopScreen._reloadCallback = null;
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -523,20 +525,72 @@ class _ShopScreenState extends State<ShopScreen> {
                           TextButton.icon(onPressed: _loadProducts,
                               icon: const Icon(Icons.refresh, size: 16), label: const Text('Refresh')),
                         ]))
-                      : RefreshIndicator(
-                          onRefresh: _loadProducts,
-                          color: AppColors.primary,
-                          child: ListView.builder(
-                            itemCount: _filtered.length,
-                            itemBuilder: (context, i) {
-                              final p = _filtered[i];
-                              return _ProductCard(
-                                product: p,
-                                onTap: () => Navigator.push(context, MaterialPageRoute(
-                                    builder: (_) => ProductDetailScreenDB(product: p))),
-                              );
-                            },
-                          ),
+                      : Stack(
+                          children: [
+                            RefreshIndicator(
+                              onRefresh: _loadProducts,
+                              color: AppColors.primary,
+                              child: ListView.builder(
+                                controller: _scrollController,
+                                itemCount: _filtered.length,
+                                itemBuilder: (context, i) {
+                                  final p = _filtered[i];
+                                  return _ProductCard(
+                                    product: p,
+                                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                                        builder: (_) => ProductDetailScreenDB(product: p))),
+                                  );
+                                },
+                              ),
+                            ),
+                            // A-Z index
+                            Positioned(
+                              right: 0, top: 0, bottom: 0, width: 20,
+                              child: LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('');
+                                  return Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: letters.map((letter) {
+                                      final hasMatch = _filtered.any((p) {
+                                        final name = (p['name'] ?? '').toString().toUpperCase();
+                                        if (letter == '#') return name.isNotEmpty && !RegExp(r'[A-Z]').hasMatch(name[0]);
+                                        return name.startsWith(letter);
+                                      });
+                                      return Expanded(
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            final idx = _filtered.indexWhere((p) {
+                                              final name = (p['name'] ?? '').toString().toUpperCase();
+                                              if (letter == '#') return name.isNotEmpty && !RegExp(r'[A-Z]').hasMatch(name[0]);
+                                              return name.startsWith(letter);
+                                            });
+                                            if (idx >= 0) {
+                                              _scrollController.animateTo(
+                                                idx * 120.0,
+                                                duration: const Duration(milliseconds: 300),
+                                                curve: Curves.easeOut,
+                                              );
+                                            }
+                                          },
+                                          child: Center(
+                                            child: Text(
+                                              letter,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: hasMatch ? AppColors.dark : Colors.grey.shade300,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
                         ),
             ),
           ],
