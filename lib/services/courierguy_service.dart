@@ -41,6 +41,8 @@ class CourierGuyService {
 
   /// Gets a D2D delivery quote.
   /// [itemCount] is used to estimate parcel weight/size.
+  /// [supplierAddresses] — if supplied, the edge function makes one rate call
+  /// per supplier and returns the summed total per service code.
   static Future<List<DeliveryQuote>> getD2DQuote({
     required String street,
     required String suburb,
@@ -48,21 +50,24 @@ class CourierGuyService {
     required String province,
     required String postalCode,
     int itemCount = 1,
+    List<Map<String, dynamic>>? supplierAddresses,
   }) async {
-    final res = await _sb.functions.invoke(
-      'courierguy-rates',
-      body: {
-        'itemCount': itemCount,
-        'deliveryAddress': {
-          'street_address': street,
-          'suburb':         suburb,
-          'city':           city,
-          'zone':           _provinceCode(province),
-          'code':           postalCode,
-          'country':        'ZA',
-        },
+    final body = <String, dynamic>{
+      'itemCount': itemCount,
+      'deliveryAddress': {
+        'street_address': street,
+        'suburb':         suburb,
+        'city':           city,
+        'zone':           _provinceCode(province),
+        'code':           postalCode,
+        'country':        'ZA',
       },
-    );
+    };
+    if (supplierAddresses != null && supplierAddresses.isNotEmpty) {
+      body['collectionAddresses'] = supplierAddresses;
+    }
+
+    final res = await _sb.functions.invoke('courierguy-rates', body: body);
 
     if (res.status != 200) {
       throw Exception('Could not get delivery quote (${res.status})');
@@ -72,14 +77,21 @@ class CourierGuyService {
   }
 
   /// Gets a PUDO delivery quote for a specific pickup point.
+  /// [supplierAddresses] — if supplied, sums rates across all supplier origins.
   static Future<List<DeliveryQuote>> getPudoQuote({
     required String pudoPointId,
     int itemCount = 1,
+    List<Map<String, dynamic>>? supplierAddresses,
   }) async {
-    final res = await _sb.functions.invoke(
-      'courierguy-rates',
-      body: {'itemCount': itemCount, 'pudoPointId': pudoPointId},
-    );
+    final body = <String, dynamic>{
+      'itemCount':   itemCount,
+      'pudoPointId': pudoPointId,
+    };
+    if (supplierAddresses != null && supplierAddresses.isNotEmpty) {
+      body['collectionAddresses'] = supplierAddresses;
+    }
+
+    final res = await _sb.functions.invoke('courierguy-rates', body: body);
 
     if (res.status != 200) {
       throw Exception('Could not get PUDO quote (${res.status})');

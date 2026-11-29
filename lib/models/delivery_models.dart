@@ -41,9 +41,11 @@ class PickupPoint {
 class DeliveryQuote {
   final String serviceCode;
   final String serviceName;
-  final double price; // VAT inclusive
+  final double price; // VAT inclusive, sum across all suppliers
   final String? deliveryDays;
   final String? dimensions; // e.g. "Medium · 35×25×15 cm · up to 0.5 kg"
+  /// Per-supplier price breakdown: [{name: 'DS International', price: 142.0}, ...]
+  final List<Map<String, dynamic>>? supplierBreakdown;
 
   const DeliveryQuote({
     required this.serviceCode,
@@ -51,16 +53,25 @@ class DeliveryQuote {
     required this.price,
     this.deliveryDays,
     this.dimensions,
+    this.supplierBreakdown,
   });
 
   factory DeliveryQuote.fromJson(Map<String, dynamic> j) {
     final level = j['service_level'] as Map<String, dynamic>? ?? {};
+
+    List<Map<String, dynamic>>? breakdown;
+    final raw = j['_supplier_breakdown'];
+    if (raw is List) {
+      breakdown = raw.whereType<Map<String, dynamic>>().toList();
+    }
+
     return DeliveryQuote(
-      serviceCode:  level['code']?.toString() ?? j['service_level_code']?.toString() ?? '',
-      serviceName:  level['name']?.toString() ?? '',
-      price:        ((j['rate'] ?? j['total'] ?? 0) as num).toDouble(),
-      deliveryDays: level['delivery_window']?.toString() ?? j['service_days']?.toString(),
-      dimensions:   j['_dimensions']?.toString(),
+      serviceCode:      level['code']?.toString() ?? j['service_level_code']?.toString() ?? '',
+      serviceName:      level['name']?.toString() ?? '',
+      price:            ((j['rate'] ?? j['total'] ?? 0) as num).toDouble(),
+      deliveryDays:     level['delivery_window']?.toString() ?? j['service_days']?.toString(),
+      dimensions:       j['_dimensions']?.toString(),
+      supplierBreakdown: breakdown,
     );
   }
 }

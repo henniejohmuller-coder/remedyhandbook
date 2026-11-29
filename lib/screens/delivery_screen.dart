@@ -41,12 +41,52 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   int _itemCount = 1;
   double _discountPct = 0;
 
+  // Supplier addresses for per-supplier rate calculation
+  List<Map<String, dynamic>> _supplierAddresses = [];
+
   @override
   void initState() {
     super.initState();
     _loadItemCount();
     _prefillAddress();
     _loadDiscount();
+    _loadSupplierAddresses();
+  }
+
+  Future<void> _loadSupplierAddresses() async {
+    try {
+      final cartItems = await SupabaseService.getCart();
+
+      // Collect unique supplier_ids from cart items
+      final supplierIds = <String>{};
+      for (final item in cartItems) {
+        final sid = item['products']?['supplier_id']?.toString();
+        if (sid != null && sid.isNotEmpty) supplierIds.add(sid);
+      }
+      if (supplierIds.isEmpty) return;
+
+      // Fetch supplier addresses
+      final rows = await SupabaseService.supabase
+          .from('suppliers')
+          .select('id, name, street_address, suburb, city, zone, code, country')
+          .inFilter('id', supplierIds.toList());
+
+      if (rows is List && rows.isNotEmpty && mounted) {
+        setState(() {
+          _supplierAddresses = rows.map((r) => {
+            'name':           r['name']?.toString() ?? '',
+            'street_address': r['street_address']?.toString() ?? '',
+            'suburb':         r['suburb']?.toString() ?? '',
+            'city':           r['city']?.toString() ?? '',
+            'zone':           r['zone']?.toString() ?? 'GAU',
+            'code':           r['code']?.toString() ?? '',
+            'country':        r['country']?.toString() ?? 'ZA',
+          }).toList();
+        });
+      }
+    } catch (_) {
+      // Non-fatal — will fall back to default single-supplier logic
+    }
   }
 
   Future<void> _loadDiscount() async {
@@ -156,6 +196,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
         street: street, suburb: suburb, city: city,
         province: _province, postalCode: postal,
         itemCount: _itemCount,
+        supplierAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
       );
       if (quotes.isEmpty) {
         setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
@@ -171,7 +212,11 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   Future<void> _getPudoQuote(PickupPoint point) async {
     setState(() { _selectedPoint = point; _loadingQuote = true; _quoteError = null; _quotes = []; _selectedQuote = null; });
     try {
-      final quotes = await CourierGuyService.getPudoQuote(pudoPointId: point.id, itemCount: _itemCount);
+      final quotes = await CourierGuyService.getPudoQuote(
+        pudoPointId: point.id,
+        itemCount: _itemCount,
+        supplierAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
+      );
       if (quotes.isEmpty) {
         setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
       } else {
@@ -390,7 +435,10 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                   Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(_selectedQuote!.serviceName, style: AppTextStyles.heading3),
                     if (_selectedQuote!.deliveryDays != null)
-                      Text(_selectedQuote!.deliveryDays!, style: AppTextStyles.caption),
+                      Text(_selectedQuote!.deliveryDays!, style: AppTextStyles.caption)
+                    else if (_supplierAddresses.length > 1)
+                      Text('${_supplierAddresses.length} suppliers · combined delivery',
+                          style: AppTextStyles.caption),
                   ]),
                   Text('R${_selectedQuote!.price.toStringAsFixed(2)}',
                       style: AppTextStyles.heading2),
@@ -572,6 +620,9 @@ class _QuoteTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final breakdown = quote.supplierBreakdown;
+    final hasBreakdown = breakdown != null && breakdown.length > 1;
+
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -582,19 +633,41 @@ class _QuoteTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: selected ? AppColors.primary : Colors.grey.shade200, width: selected ? 1.5 : 1),
         ),
-        child: Row(children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(quote.serviceName, style: AppTextStyles.heading3),
-            if (quote.dimensions != null) ...[
-              const SizedBox(height: 2),
-              Text(quote.dimensions!, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
-            ] else if (quote.deliveryDays != null)
-              Text(quote.deliveryDays!, style: AppTextStyles.caption),
-          ])),
-          Text('R${quote.price.toStringAsFixed(2)}', style: AppTextStyles.heading3),
-          const SizedBox(width: 8),
-          Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-              color: selected ? AppColors.dark : AppColors.textSecondary, size: 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(quote.serviceName, style: AppTextStyles.heading3),
+              if (quote.dimensions != null) ...[
+                const SizedBox(height: 2),
+                Text(quote.dimensions!, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
+              ] else if (quote.deliveryDays != null)
+                Text(quote.deliveryDays!, style: AppTextStyles.caption),
+            ])),
+            Text('R${quote.price.toStringAsFixed(2)}', style: AppTextStyles.heading3),
+            const SizedBox(width: 8),
+            Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                color: selected ? AppColors.dark : AppColors.textSecondary, size: 20),
+          ]),
+          if (hasBreakdown) ...[
+            const SizedBox(height: 8),
+            const Divider(height: 1, thickness: 1),
+            const SizedBox(height: 6),
+            ...breakdown!.map((b) {
+              final name  = b['supplierName']?.toString() ?? b['name']?.toString() ?? '';
+              final price = ((b['price'] ?? 0) as num).toDouble();
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Row(children: [
+                  const Icon(Icons.warehouse_outlined, size: 12, color: AppColors.textSecondary),
+                  const SizedBox(width: 5),
+                  Expanded(child: Text(name,
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary))),
+                  Text('R${price.toStringAsFixed(2)}',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
+                ]),
+              );
+            }),
+          ],
         ]),
       ),
     );
