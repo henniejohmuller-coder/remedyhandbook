@@ -1,6 +1,7 @@
 // CourierGuy TCG API — rates proxy
 // Base URL: https://api.portal.thecourierguy.co.za (Shiplogic, confirmed working 2026-11-29)
-// For PUDO: calls 4x (S/M/L/XL parcel sizes) in parallel; injects _dimensions into each rate.
+// For PUDO: single call with smallest parcel (fits all locker sizes) → all available tiers returned.
+// Dimensions label derived from TCG service level name so it always matches the locker name.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 
@@ -18,64 +19,23 @@ const DEFAULT_COLLECTION = {
   country:        'ZA',
 };
 
-// 4 parcel sizes → 4 locker size tiers; _label injected into the returned rate object
-const PARCEL_SIZES = [
-  {
-    _label: 'Small  ·  20×15×10 cm  ·  up to 0.3 kg',
-    submitted_length_cm: 20, submitted_width_cm: 15, submitted_height_cm: 10,
-    submitted_weight_kg: 0.3, parcel_description: 'Herbal Products',
-  },
-  {
-    _label: 'Medium  ·  35×25×15 cm  ·  up to 0.5 kg',
-    submitted_length_cm: 35, submitted_width_cm: 25, submitted_height_cm: 15,
-    submitted_weight_kg: 0.5, parcel_description: 'Herbal Products',
-  },
-  {
-    _label: 'Large  ·  50×40×25 cm  ·  up to 1 kg',
-    submitted_length_cm: 50, submitted_width_cm: 40, submitted_height_cm: 25,
-    submitted_weight_kg: 1.0, parcel_description: 'Herbal Products',
-  },
-  {
-    _label: 'Extra Large  ·  60×50×35 cm  ·  up to 5 kg',
-    submitted_length_cm: 60, submitted_width_cm: 50, submitted_height_cm: 35,
-    submitted_weight_kg: 5.0, parcel_description: 'Herbal Products',
-  },
-];
+// Smallest parcel so the API returns ALL available locker size tiers for that location
+const PUDO_PROBE_PARCEL = {
+  submitted_length_cm: 20,
+  submitted_width_cm:  15,
+  submitted_height_cm: 10,
+  submitted_weight_kg: 0.3,
+  parcel_description:  'Herbal Products',
+};
 
-async function fetchRates(
-  apiKey: string,
-  collectionAddress: Record<string, unknown>,
-  size: typeof PARCEL_SIZES[number],
-  deliveryField: Record<string, unknown>,
-): Promise<unknown[]> {
-  const { _label, ...parcel } = size;
-
-  const body = {
-    collection_address: collectionAddress,
-    parcels: [parcel],
-    ...deliveryField,
-  };
-
-  const res = await fetch('https://api.portal.thecourierguy.co.za/rates', {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-
-  if (!res.ok) return [];
-
-  const text = await res.text();
-  let data: unknown;
-  try { data = JSON.parse(text); } catch { return []; }
-
-  let rates: unknown[] = [];
-  if (Array.isArray(data)) rates = data;
-  else if (data && typeof data === 'object' && Array.isArray((data as Record<string,unknown>)['rates'])) {
-    rates = (data as Record<string,unknown>)['rates'] as unknown[];
-  }
-
-  // Inject _dimensions label into each rate so Flutter can display it
-  return rates.map((r) => ({ ...(r as Record<string,unknown>), _dimensions: _label }));
+// Derive human-readable dimensions from TCG service level name
+function dimensionsLabel(serviceName: string): string {
+  const n = serviceName.toLowerCase();
+  if (n.includes('extra') || n.includes('xl'))          return 'Extra Large · 60×50×35 cm · up to 5 kg';
+  if (n.includes('large'))                               return 'Large · 50×40×25 cm · up to 1 kg';
+  if (n.includes('medium') || n.includes('med'))         return 'Medium · 35×25×15 cm · up to 0.5 kg';
+  if (n.includes('small'))                               return 'Small · 20×15×10 cm · up to 0.3 kg';
+  return serviceName; // fallback: show name as-is
 }
 
 serve(async (req) => {
@@ -102,28 +62,48 @@ serve(async (req) => {
     }
 
     if (pudoPointId) {
-      const deliveryField = {
+      // Single call with smallest parcel — TCG returns every locker size available at that location
+      const rateBody = {
+        collection_address: collectionAddress,
+        parcels: [PUDO_PROBE_PARCEL],
         delivery_pickup_point_id: pudoPointId,
         delivery_pickup_point_provider: 'tcg-locker',
       };
 
-      const results = await Promise.all(
-        PARCEL_SIZES.map((size) => fetchRates(apiKey, collectionAddress, size, deliveryField))
-      );
+      const cgRes = await fetch('https://api.portal.thecourierguy.co.za/rates', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(rateBody),
+      });
 
-      // Flatten; deduplicate by service_level.code + _dimensions so same service with different
-      // size labels both appear
+      if (!cgRes.ok) {
+        const errText = await cgRes.text();
+        return new Response(errText, {
+          status: cgRes.status, headers: { ...CORS, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const text = await cgRes.text();
+      let data: unknown;
+      try { data = JSON.parse(text); } catch { data = { raw: text }; }
+
+      let rawRates: unknown[] = [];
+      if (Array.isArray(data)) rawRates = data;
+      else if (data && typeof data === 'object' && Array.isArray((data as Record<string,unknown>)['rates'])) {
+        rawRates = (data as Record<string,unknown>)['rates'] as unknown[];
+      }
+
+      // Deduplicate by service_level.code; annotate with _dimensions from service name
       const seen = new Set<string>();
       const rates: unknown[] = [];
-      for (const batch of results) {
-        for (const rate of batch) {
-          const r = rate as Record<string, unknown>;
-          const level = (r['service_level'] as Record<string,unknown>) ?? {};
-          const code = String(level['code'] ?? r['service_level_code'] ?? '');
-          const dim  = String(r['_dimensions'] ?? '');
-          const key  = `${code}||${dim}`;
-          if (!seen.has(key)) { seen.add(key); rates.push(rate); }
-        }
+      for (const rate of rawRates) {
+        const r = rate as Record<string, unknown>;
+        const level = (r['service_level'] as Record<string,unknown>) ?? {};
+        const code = String(level['code'] ?? r['service_level_code'] ?? Math.random());
+        if (seen.has(code)) continue;
+        seen.add(code);
+        const name = String(level['name'] ?? '');
+        rates.push({ ...r, _dimensions: dimensionsLabel(name) });
       }
 
       return new Response(JSON.stringify({ rates }), {
@@ -131,7 +111,7 @@ serve(async (req) => {
       });
 
     } else {
-      // D2D: single call
+      // D2D: single call with itemCount-based dimensions
       const parcel = {
         submitted_length_cm: 30,
         submitted_width_cm:  25,
