@@ -3,35 +3,99 @@ import '../models/delivery_models.dart';
 
 /// Calls Bob Go via Supabase Edge Functions (server-side proxy).
 /// API key never leaves the server — all requests go through:
-///   bobgo-rates          → rate shopping (D2D + pickup-point)
-///   bobgo-pickup-points  → Bob Box lockers + Pargo collection points
-///   bobgo-shipment       → create shipment + get waybill
-///
-/// Mirror of CourierGuyService — keep the same call conventions so the
-/// checkout screen can call both providers uniformly.
+///   bobgo-checkout-rates → rates-at-checkout (door + all pickup types) ← PRIMARY
+///   bobgo-rates          → legacy D2D rate shopping (kept, not modified)
+///   bobgo-pickup-points  → coordinate-based location discovery (future map/browse)
+///   bobgo-shipment       → create shipment + get waybill (not modified)
 class BobGoService {
   static SupabaseClient get _sb => Supabase.instance.client;
 
-  // ─── Pickup points ──────────────────────────────────────────────────────
+  // ─── Checkout rates (primary pickup flow) ───────────────────────────────
 
-  /// Fetches Bob Go pickup points (Bob Box lockers and/or Pargo points).
+  /// Gets all delivery options (door + pickup-point) via POST /v2/rates-at-checkout.
   ///
-  /// [search]   — optional city/suburb/name filter
-  /// [provider] — 'bobbox' | 'pargo' | '' (all)
-  /// [type]     — 'locker' | 'counter' | '' (all)
-  static Future<List<PickupPoint>> getPickupPoints({
-    String search = '',
-    String provider = '',
-    String type = '',
+  /// Returns all rates; callers filter by [DeliveryQuote.rateType]:
+  ///   'door'         → D2D options
+  ///   'pickup-point' → Bob Box lockers and Pargo counters
+  ///
+  /// [service_code] is the unique identifier within the returned list.
+  /// Bob Go checkout rates share the same [id]; never use id alone.
+  static Future<List<DeliveryQuote>> getCheckoutRates({
+    required String street,
+    required String suburb,
+    required String city,
+    required String province,
+    required String postalCode,
+    int itemCount = 1,
+    List<Map<String, dynamic>>? collectionAddresses,
+    List<Map<String, dynamic>>? cartItems,
   }) async {
-    // Edge function is a GET; pass params in body and handle in function
-    // (Supabase functions.invoke always POSTs, so we pass query params as body)
+    final body = <String, dynamic>{
+      'itemCount': itemCount,
+      'deliveryAddress': {
+        'street_address': street,
+        'local_area':     suburb,
+        'city':           city,
+        'zone':           _provinceCode(province),
+        'code':           postalCode,
+        'country':        'ZA',
+      },
+    };
+    if (collectionAddresses != null && collectionAddresses.isNotEmpty) {
+      body['collectionAddresses'] = collectionAddresses;
+    }
+    if (cartItems != null && cartItems.isNotEmpty) {
+      body['cartItems'] = cartItems;
+    }
+
+    final res = await _sb.functions.invoke('bobgo-checkout-rates', body: body);
+
+    if (res.status != 200) {
+      throw Exception('Could not get checkout rates (${res.status})');
+    }
+
+    final data = res.data;
+    final list = (data is Map && data['rates'] is List)
+        ? data['rates'] as List
+        : (data is List ? data : <dynamic>[]);
+
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(DeliveryQuote.fromCheckoutJson)
+        .where((q) => q.price > 0)
+        .toList();
+  }
+
+  // ─── Pickup points (coordinate-based discovery) ──────────────────────────
+
+  /// Fetches Bob Go pickup locations by coordinates (coordinate-based discovery).
+  ///
+  /// For the checkout delivery flow, use [getCheckoutRates] instead.
+  /// This method is for future map/browse functionality.
+  ///
+  /// [lat] + [lng] — proximity search around a point
+  /// [provider]    — 'bobbox' | 'pargo' | '' (all)
+  static Future<List<PickupPoint>> getPickupPoints({
+    double? lat,
+    double? lng,
+    double? minLat,
+    double? maxLat,
+    double? minLng,
+    double? maxLng,
+    String provider = '',
+    int limit = 20,
+  }) async {
     final res = await _sb.functions.invoke(
       'bobgo-pickup-points',
       body: {
-        if (search.isNotEmpty)   'search':   search,
+        if (lat != null)    'lat':     lat,
+        if (lng != null)    'lng':     lng,
+        if (minLat != null) 'min_lat': minLat,
+        if (maxLat != null) 'max_lat': maxLat,
+        if (minLng != null) 'min_lng': minLng,
+        if (maxLng != null) 'max_lng': maxLng,
         if (provider.isNotEmpty) 'provider': provider,
-        if (type.isNotEmpty)     'type':     type,
+        'limit': limit,
       },
     );
 
@@ -42,9 +106,11 @@ class BobGoService {
     final raw = res.data;
     final list = (raw is List)
         ? raw
-        : (raw is Map && raw['pickup_points'] is List)
-            ? raw['pickup_points'] as List
-            : <dynamic>[];
+        : (raw is Map && raw['locations'] is List)
+            ? raw['locations'] as List
+            : (raw is Map && raw['pickup_points'] is List)
+                ? raw['pickup_points'] as List
+                : <dynamic>[];
 
     return list
         .whereType<Map<String, dynamic>>()
@@ -52,13 +118,13 @@ class BobGoService {
         .toList();
   }
 
-  /// Convenience: Bob Box lockers only.
-  static Future<List<PickupPoint>> getBobBoxLockers({String search = ''}) =>
-      getPickupPoints(search: search, provider: 'bobbox', type: 'locker');
+  /// Convenience: Bob Box lockers near a coordinate.
+  static Future<List<PickupPoint>> getBobBoxLockers({required double lat, required double lng}) =>
+      getPickupPoints(lat: lat, lng: lng, provider: 'bobbox');
 
-  /// Convenience: Pargo collection points only.
-  static Future<List<PickupPoint>> getPargoPoints({String search = ''}) =>
-      getPickupPoints(search: search, provider: 'pargo', type: 'counter');
+  /// Convenience: Pargo collection points near a coordinate.
+  static Future<List<PickupPoint>> getPargoPoints({required double lat, required double lng}) =>
+      getPickupPoints(lat: lat, lng: lng, provider: 'pargo');
 
   // ─── Rates ──────────────────────────────────────────────────────────────
 

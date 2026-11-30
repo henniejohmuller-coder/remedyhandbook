@@ -17,31 +17,28 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   // ── State ────────────────────────────────────────────────────────────────
   DeliveryType _method = DeliveryType.door2door;
 
-  // D2D form controllers
-  final _streetCtrl   = TextEditingController();
-  final _suburbCtrl   = TextEditingController();
-  final _cityCtrl     = TextEditingController();
-  final _postalCtrl   = TextEditingController();
-  String _province    = 'Gauteng';
+  // Address form controllers (shared between D2D and Pickup tabs)
+  final _streetCtrl = TextEditingController();
+  final _suburbCtrl = TextEditingController();
+  final _cityCtrl   = TextEditingController();
+  final _postalCtrl = TextEditingController();
+  String _province  = 'Gauteng';
 
-  // PUDO state
-  final _searchCtrl       = TextEditingController();
-  String _pudoType        = 'locker'; // 'locker' | 'counter' | 'all'
-  List<PickupPoint> _points = [];
-  PickupPoint? _selectedPoint;
-  bool _searchingPoints   = false;
-  String? _searchError;
+  // Pickup filter — default All (not locker) per implementation brief
+  String _pudoType = 'all'; // 'locker' | 'counter' | 'all'
 
-  // Quote state
+  // Checkout rates (bobgo-checkout-rates response — cached until address changes)
+  List<DeliveryQuote> _checkoutRates = [];
+
+  // Legacy D2D quotes (bobgo-rates)
   List<DeliveryQuote> _quotes = [];
+
   DeliveryQuote? _selectedQuote;
-  bool _loadingQuote  = false;
+  bool _loadingQuote = false;
   String? _quoteError;
 
   int _itemCount = 1;
   double _discountPct = 0;
-
-  // Supplier addresses for per-supplier rate calculation
   List<Map<String, dynamic>> _supplierAddresses = [];
 
   @override
@@ -51,13 +48,27 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     _prefillAddress();
     _loadDiscount();
     _loadSupplierAddresses();
+    // Invalidate cached rates when address changes
+    _streetCtrl.addListener(_invalidateRates);
+    _suburbCtrl.addListener(_invalidateRates);
+    _cityCtrl.addListener(_invalidateRates);
+    _postalCtrl.addListener(_invalidateRates);
+  }
+
+  void _invalidateRates() {
+    if ((_checkoutRates.isNotEmpty || _quotes.isNotEmpty) && mounted) {
+      setState(() {
+        _checkoutRates = [];
+        _quotes = [];
+        _selectedQuote = null;
+        _quoteError = null;
+      });
+    }
   }
 
   Future<void> _loadSupplierAddresses() async {
     try {
       final cartItems = await SupabaseService.getCart();
-
-      // Collect unique supplier_ids from cart items
       final supplierIds = <String>{};
       for (final item in cartItems) {
         final sid = item['products']?['supplier_id']?.toString();
@@ -65,7 +76,6 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
       }
       if (supplierIds.isEmpty) return;
 
-      // Fetch supplier addresses
       final rows = await SupabaseService.supabase
           .from('suppliers')
           .select('id, name, street_address, suburb, city, zone, code, country')
@@ -108,10 +118,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
       final profile = await SupabaseService.getProfile(userId);
       if (profile == null) return;
 
-      // Try structured shipping_address first, fall back to flat fields
       final addr = profile['shipping_address'] as Map? ?? {};
-
-      // street: combine address1 + address2 if present
       final street = addr['address1']?.toString() ?? profile['address']?.toString() ?? '';
       final suburb = addr['suburb']?.toString() ?? profile['suburb']?.toString() ?? '';
       final city   = addr['city']?.toString() ?? profile['city']?.toString() ?? '';
@@ -119,6 +126,12 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
       final prov   = addr['province']?.toString() ?? profile['province']?.toString() ?? '';
 
       if (mounted) {
+        // Remove listeners temporarily to avoid spurious invalidation on prefill
+        _streetCtrl.removeListener(_invalidateRates);
+        _suburbCtrl.removeListener(_invalidateRates);
+        _cityCtrl.removeListener(_invalidateRates);
+        _postalCtrl.removeListener(_invalidateRates);
+
         setState(() {
           if (street.isNotEmpty) _streetCtrl.text = street;
           if (suburb.isNotEmpty) _suburbCtrl.text = suburb;
@@ -126,6 +139,11 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
           if (postal.isNotEmpty) _postalCtrl.text  = postal;
           if (prov.isNotEmpty && _provinces.contains(prov)) _province = prov;
         });
+
+        _streetCtrl.addListener(_invalidateRates);
+        _suburbCtrl.addListener(_invalidateRates);
+        _cityCtrl.addListener(_invalidateRates);
+        _postalCtrl.addListener(_invalidateRates);
       }
     } catch (_) {}
   }
@@ -141,7 +159,6 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     _suburbCtrl.dispose();
     _cityCtrl.dispose();
     _postalCtrl.dispose();
-    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -153,31 +170,72 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     } catch (_) {}
   }
 
+  // ── Pickup point filter ──────────────────────────────────────────────────
+
+  List<DeliveryQuote> get _filteredPickupRates {
+    final all = _checkoutRates.where((q) => q.isPickupRate).toList();
+    if (_pudoType == 'locker')  return all.where((q) => q.bobgoPickupProviderSlug == 'bobbox').toList();
+    if (_pudoType == 'counter') return all.where((q) => q.bobgoPickupProviderSlug == 'pargo').toList();
+    return all; // 'all'
+  }
+
   // ── API calls ─────────────────────────────────────────────────────────────
 
-  /// Searches Bob Go pickup points (Bob Box lockers + Pargo collection points).
-  Future<void> _searchPoints() async {
-    final q = _searchCtrl.text.trim();
-    if (q.length < 3) return;
-    setState(() { _searchingPoints = true; _searchError = null; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; });
+  bool _validateAddress() {
+    final street = _streetCtrl.text.trim();
+    final city   = _cityCtrl.text.trim();
+    final postal = _postalCtrl.text.trim();
+    if (street.isEmpty || city.isEmpty || postal.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please fill in street address, city and postal code'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return false;
+    }
+    return true;
+  }
+
+  /// Gets all rates (door + pickup) via POST /v2/rates-at-checkout.
+  Future<void> _getCheckoutRates() async {
+    if (!_validateAddress()) return;
+
+    setState(() {
+      _loadingQuote = true;
+      _quoteError = null;
+      _checkoutRates = [];
+      _selectedQuote = null;
+    });
+
     try {
-      final points = await BobGoService.getPickupPoints(search: q);
+      final rates = await BobGoService.getCheckoutRates(
+        street:   _streetCtrl.text.trim(),
+        suburb:   _suburbCtrl.text.trim(),
+        city:     _cityCtrl.text.trim(),
+        province: _province,
+        postalCode: _postalCtrl.text.trim(),
+        itemCount: _itemCount,
+        collectionAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
+      );
 
-      // Filter by selected type if not 'all'
-      final filtered = _pudoType == 'all'
-          ? points
-          : points.where((p) => p.type == _pudoType).toList();
-
-      setState(() { _points = filtered; _searchingPoints = false; });
-    } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _searchError = 'Could not load pickup points. Please try again. ($e)';
-        _searchingPoints = false;
+        _checkoutRates = rates;
+        _loadingQuote  = false;
+        // Auto-select if only one pickup option after filter
+        final pickupRates = _filteredPickupRates;
+        if (pickupRates.length == 1) _selectedQuote = pickupRates.first;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _quoteError   = 'Could not retrieve pickup options. Please check your address and try again.';
+        _loadingQuote = false;
       });
     }
   }
 
-  /// Flat-rate fallback shown when the CourierGuy API is not yet configured.
   static final _fallbackQuote = DeliveryQuote(
     serviceCode:  'FLAT',
     serviceName:  'Standard Delivery',
@@ -186,60 +244,28 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   );
 
   Future<void> _getD2DQuote() async {
-    final street = _streetCtrl.text.trim();
-    final suburb = _suburbCtrl.text.trim();
-    final city   = _cityCtrl.text.trim();
-    final postal = _postalCtrl.text.trim();
-
-    if (street.isEmpty || city.isEmpty || postal.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill in street address, city and postal code'), backgroundColor: Colors.red));
-      return;
-    }
+    if (!_validateAddress()) return;
 
     setState(() { _loadingQuote = true; _quoteError = null; _quotes = []; _selectedQuote = null; });
     try {
-      // Fetch D2D quotes from Bob Go (aggregates multiple couriers)
       final quotes = await BobGoService.getD2DQuote(
-        street: street, suburb: suburb, city: city,
-        province: _province, postalCode: postal,
+        street:    _streetCtrl.text.trim(),
+        suburb:    _suburbCtrl.text.trim(),
+        city:      _cityCtrl.text.trim(),
+        province:  _province,
+        postalCode: _postalCtrl.text.trim(),
         itemCount: _itemCount,
         collectionAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
       );
 
+      if (!mounted) return;
       if (quotes.isEmpty) {
         setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
       } else {
         setState(() { _quotes = quotes; _selectedQuote = quotes.first; _loadingQuote = false; });
       }
     } catch (_) {
-      setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
-    }
-  }
-
-  Future<void> _getPudoQuote(PickupPoint point) async {
-    setState(() { _selectedPoint = point; _loadingQuote = true; _quoteError = null; _quotes = []; _selectedQuote = null; });
-    try {
-      List<DeliveryQuote> quotes;
-
-      if (point.location_id != null) {
-        // Bob Go pickup point (Bob Box locker or Pargo collection point)
-        quotes = await BobGoService.getPickupPointQuote(
-          locationId: point.location_id!,
-          itemCount:  _itemCount,
-          collectionAddresses: _supplierAddresses.isNotEmpty ? _supplierAddresses : null,
-        );
-      } else {
-        quotes = [];
-      }
-
-      if (quotes.isEmpty) {
-        setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
-      } else {
-        quotes.sort((a, b) => a.price.compareTo(b.price));
-        setState(() { _quotes = quotes; _selectedQuote = quotes.first; _loadingQuote = false; });
-      }
-    } catch (_) {
+      if (!mounted) return;
       setState(() { _quotes = [_fallbackQuote]; _selectedQuote = _fallbackQuote; _loadingQuote = false; });
     }
   }
@@ -261,14 +287,15 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
         postalCode: _postalCtrl.text.trim(),
       );
     } else {
-      // Pickup — determine exact DeliveryType from the selected point's provider
-      final deliveryType = _selectedPoint != null
-          ? BobGoService.deliveryTypeFor(_selectedQuote!, pickupPoint: _selectedPoint)
-          : DeliveryType.pudo;
+      // Build PickupPoint from the selected checkout rate
+      final point = _selectedQuote!.bobgoPickupLocationId != null
+          ? PickupPoint.fromCheckoutRate(_selectedQuote!)
+          : null;
+      final deliveryType = BobGoService.deliveryTypeFor(_selectedQuote!, pickupPoint: point);
       selection = DeliverySelection(
         type:      deliveryType,
         quote:     _selectedQuote!,
-        pudoPoint: _selectedPoint,
+        pudoPoint: point,
       );
     }
 
@@ -314,41 +341,49 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                   onTap: () => setState(() {
                     _method = DeliveryType.door2door;
                     _quotes = []; _selectedQuote = null; _quoteError = null;
+                    _checkoutRates = [];
                   }),
                 ),
                 const SizedBox(height: 10),
                 _MethodCard(
                   icon: Icons.inventory_2_outlined,
                   label: 'Pickup Point',
-                  sub: 'Locker, kiosk or Pargo',
+                  sub: 'Locker, counter or Pargo',
                   selected: _method == DeliveryType.pudo,
                   onTap: () => setState(() {
                     _method = DeliveryType.pudo;
                     _quotes = []; _selectedQuote = null; _quoteError = null;
+                    _checkoutRates = [];
                   }),
                 ),
 
                 const SizedBox(height: 20),
 
-                // ── Method content ───────────────────────────────────────
+                // ── Address fields (shared between D2D and Pickup) ────────
+                _sectionLabel('Delivery address'),
+                const SizedBox(height: 10),
+                _field('Street address', _streetCtrl, hint: '12 Main Street'),
+                const SizedBox(height: 10),
+                _field('Suburb', _suburbCtrl, hint: 'Sandton'),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Expanded(child: _field('City', _cityCtrl, hint: 'Johannesburg')),
+                  const SizedBox(width: 10),
+                  Expanded(child: _field('Postal code', _postalCtrl, hint: '2196', keyboard: TextInputType.number)),
+                ]),
+                const SizedBox(height: 10),
+                _ProvinceDropdown(
+                  value: _province,
+                  onChanged: (v) => setState(() {
+                    _province = v!;
+                    _quotes = []; _checkoutRates = []; _selectedQuote = null;
+                  }),
+                ),
+
+                const SizedBox(height: 16),
+
+                // ── Method-specific action ───────────────────────────────
                 if (_method == DeliveryType.door2door) ...[
-                  _sectionLabel('Delivery address'),
-                  const SizedBox(height: 10),
-                  _field('Street address', _streetCtrl, hint: '12 Main Street'),
-                  const SizedBox(height: 10),
-                  _field('Suburb', _suburbCtrl, hint: 'Sandton'),
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    Expanded(child: _field('City', _cityCtrl, hint: 'Johannesburg')),
-                    const SizedBox(width: 10),
-                    Expanded(child: _field('Postal code', _postalCtrl, hint: '2196', keyboard: TextInputType.number)),
-                  ]),
-                  const SizedBox(height: 10),
-                  _ProvinceDropdown(
-                    value: _province,
-                    onChanged: (v) => setState(() { _province = v!; _quotes = []; _selectedQuote = null; }),
-                  ),
-                  const SizedBox(height: 16),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
@@ -358,90 +393,60 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                       label: Text(_loadingQuote ? 'Getting quote…' : 'Get delivery quote',
                           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                       onPressed: _loadingQuote ? null : _getD2DQuote,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary, foregroundColor: AppColors.dark,
-                        minimumSize: const Size(double.infinity, 44),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        elevation: 0,
-                      ),
+                      style: _primaryButtonStyle,
                     ),
                   ),
                 ] else ...[
-                  // ── Pickup search (CG PUDO + Bob Box + Pargo) ────────
-                  _sectionLabel('Find a nearby pickup point'),
-                  const SizedBox(height: 10),
-
-                  // Type filter
+                  // ── Pickup filter chips ──────────────────────────────
+                  _sectionLabel('Type'),
+                  const SizedBox(height: 8),
                   Row(children: [
-                    _TypeChip(label: 'Locker',  value: 'locker',  group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; })),
+                    _TypeChip(label: 'All',     value: 'all',     group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
                     const SizedBox(width: 8),
-                    _TypeChip(label: 'Kiosk',   value: 'counter', group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; })),
+                    _TypeChip(label: 'Locker',  value: 'locker',  group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
                     const SizedBox(width: 8),
-                    _TypeChip(label: 'All',     value: 'all',     group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _points = []; _selectedPoint = null; _quotes = []; _selectedQuote = null; })),
+                    _TypeChip(label: 'Counter', value: 'counter', group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
                   ]),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 16),
 
-                  Row(children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 44,
-                        child: TextField(
-                          controller: _searchCtrl,
-                          style: const TextStyle(fontSize: 13),
-                          decoration: _inputDecoration('Search by area, suburb or city', prefixIcon: Icons.search),
-                          onSubmitted: (_) => _searchPoints(),
-                        ),
-                      ),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      icon: _loadingQuote
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
+                          : const Icon(Icons.search, size: 18),
+                      label: Text(_loadingQuote ? 'Finding options…' : 'Find pickup options near this address',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      onPressed: _loadingQuote ? null : _getCheckoutRates,
+                      style: _primaryButtonStyle,
                     ),
-                    const SizedBox(width: 10),
-                    ElevatedButton(
-                      onPressed: _searchingPoints ? null : _searchPoints,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary, foregroundColor: AppColors.dark,
-                        minimumSize: const Size(60, 44),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        elevation: 0,
-                      ),
-                      child: _searchingPoints
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
-                          : const Icon(Icons.search),
-                    ),
-                  ]),
+                  ),
 
-                  if (_searchError != null) ...[
+                  // ── Pickup results ───────────────────────────────────
+                  if (_quoteError != null) ...[
                     const SizedBox(height: 10),
-                    _ErrorBanner(_searchError!),
+                    _ErrorBanner(_quoteError!),
                   ],
 
-                  if (_points.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    _sectionLabel('${_points.length} point${_points.length == 1 ? '' : 's'} found'),
-                    const SizedBox(height: 8),
-                    ..._points.map((pt) => _PointTile(
-                      point: pt,
-                      selected: _selectedPoint?.id == pt.id,
-                      loading: _loadingQuote && _selectedPoint?.id == pt.id,
-                      onTap: () => _getPudoQuote(pt),
+                  ..._buildPickupSection(),
+                ],
+
+                // ── D2D quote section ────────────────────────────────────
+                if (_method == DeliveryType.door2door) ...[
+                  if (_quoteError != null) ...[
+                    const SizedBox(height: 16),
+                    _ErrorBanner(_quoteError!),
+                  ],
+                  if (_quotes.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    _sectionLabel('Delivery options'),
+                    const SizedBox(height: 10),
+                    ..._quotes.map((q) => _QuoteTile(
+                      quote: q,
+                      selected: _selectedQuote?.serviceCode == q.serviceCode,
+                      onTap: () => setState(() => _selectedQuote = q),
                     )),
                   ],
-                ],
-
-                // ── Quote section ─────────────────────────────────────────
-                if (_quoteError != null) ...[
-                  const SizedBox(height: 16),
-                  _ErrorBanner(_quoteError!),
-                ],
-
-                if (_quotes.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  _sectionLabel('Delivery options'),
-                  const SizedBox(height: 10),
-                  ..._quotes.map((q) => _QuoteTile(
-                    quote: q,
-                    selected: _selectedQuote?.serviceCode == q.serviceCode,
-                    onTap: () => setState(() => _selectedQuote = q),
-                  )),
                 ],
 
                 const SizedBox(height: 24),
@@ -459,14 +464,26 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(_selectedQuote!.serviceName, style: AppTextStyles.heading3),
-                    if (_selectedQuote!.deliveryDays != null)
-                      Text(_selectedQuote!.deliveryDays!, style: AppTextStyles.caption)
-                    else if (_supplierAddresses.length > 1)
-                      Text('${_supplierAddresses.length} suppliers · combined delivery',
-                          style: AppTextStyles.caption),
-                  ]),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(
+                        _selectedQuote!.pickupLocationDisplayName?.isNotEmpty == true
+                            ? _selectedQuote!.pickupLocationDisplayName!
+                            : _selectedQuote!.serviceName,
+                        style: AppTextStyles.heading3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (_selectedQuote!.minDeliveryDate != null)
+                        Text(_formatDateRange(_selectedQuote!.minDeliveryDate, _selectedQuote!.maxDeliveryDate),
+                            style: AppTextStyles.caption)
+                      else if (_selectedQuote!.deliveryDays != null)
+                        Text(_selectedQuote!.deliveryDays!, style: AppTextStyles.caption)
+                      else if (_supplierAddresses.length > 1)
+                        Text('${_supplierAddresses.length} suppliers · combined delivery',
+                            style: AppTextStyles.caption),
+                    ]),
+                  ),
+                  const SizedBox(width: 12),
                   Text('R${_selectedQuote!.price.toStringAsFixed(2)}',
                       style: AppTextStyles.heading2),
                 ]),
@@ -475,12 +492,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                   width: double.infinity,
                   child: ElevatedButton(
                     onPressed: _confirm,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primary, foregroundColor: AppColors.dark,
-                      minimumSize: const Size(double.infinity, 44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      elevation: 0,
-                    ),
+                    style: _primaryButtonStyle,
                     child: const Text('Confirm & Continue to Checkout',
                         style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                   ),
@@ -490,6 +502,48 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
         ]),
       ),
     );
+  }
+
+  List<Widget> _buildPickupSection() {
+    if (_checkoutRates.isEmpty) return [];
+
+    final filtered = _filteredPickupRates;
+
+    if (filtered.isEmpty) {
+      final typeLabel = _pudoType == 'locker' ? 'locker' : _pudoType == 'counter' ? 'counter' : 'pickup';
+      return [
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.grey.shade50,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.grey.shade200),
+          ),
+          child: Row(children: [
+            Icon(Icons.info_outline, color: AppColors.textSecondary, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'No $typeLabel options available for this address. Try a different filter or address.',
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
+            ),
+          ]),
+        ),
+      ];
+    }
+
+    return [
+      const SizedBox(height: 16),
+      _sectionLabel('${filtered.length} pickup option${filtered.length == 1 ? '' : 's'} near your address'),
+      const SizedBox(height: 8),
+      ...filtered.map((q) => _CheckoutPickupTile(
+        quote: q,
+        selected: _selectedQuote?.serviceCode == q.serviceCode,
+        onTap: () => setState(() => _selectedQuote = q),
+      )),
+    ];
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -522,6 +576,33 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: Colors.grey.shade300)),
     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.primary, width: 1.5)),
   );
+
+  static final _primaryButtonStyle = ElevatedButton.styleFrom(
+    backgroundColor: AppColors.primary, foregroundColor: AppColors.dark,
+    minimumSize: const Size(double.infinity, 44),
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    elevation: 0,
+  );
+}
+
+/// Formats a date range from ISO date strings.
+String _formatDateRange(String? minDate, String? maxDate) {
+  if (minDate == null) return '';
+  try {
+    final months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    final min = DateTime.parse(minDate);
+    if (maxDate != null && maxDate != minDate) {
+      final max = DateTime.parse(maxDate);
+      if (min.month == max.month) {
+        return 'Est. ${min.day}–${max.day} ${months[min.month - 1]}';
+      }
+      return 'Est. ${min.day} ${months[min.month - 1]} – ${max.day} ${months[max.month - 1]}';
+    }
+    return 'Est. ${min.day} ${months[min.month - 1]}';
+  } catch (_) {
+    return '';
+  }
 }
 
 // ── Sub-widgets ───────────────────────────────────────────────────────────────
@@ -585,56 +666,138 @@ class _TypeChip extends StatelessWidget {
   }
 }
 
-class _PointTile extends StatelessWidget {
-  final PickupPoint point;
+/// Enhanced tile for a Bob Go checkout pickup-point rate.
+/// Shows location name, network badge, distance, address, trading hours, price.
+class _CheckoutPickupTile extends StatelessWidget {
+  final DeliveryQuote quote;
   final bool selected;
-  final bool loading;
   final VoidCallback onTap;
-  const _PointTile({required this.point, required this.selected, required this.loading, required this.onTap});
+  const _CheckoutPickupTile({required this.quote, required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
+    final isLocker = quote.bobgoPickupProviderSlug == 'bobbox';
+    final networkColor = isLocker ? Colors.blue : Colors.deepOrange;
+    final networkIcon  = isLocker ? Icons.inventory_2_outlined : Icons.storefront_outlined;
+
+    final displayName = quote.pickupLocationDisplayName?.isNotEmpty == true
+        ? quote.pickupLocationDisplayName!
+        : quote.serviceName;
+
+    final networkName = quote.pickupLocationNetwork?.isNotEmpty == true
+        ? quote.pickupLocationNetwork!
+        : (isLocker ? 'Bob Box' : 'Pargo');
+
+    final distanceStr = quote.pickupLocationDistance != null
+        ? '${quote.pickupLocationDistance!.toStringAsFixed(1)} km away'
+        : null;
+
+    final dateStr = _formatDateRange(quote.minDeliveryDate, quote.maxDeliveryDate);
+
     return GestureDetector(
-      onTap: loading ? null : onTap,
+      onTap: onTap,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(12),
+        margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
-          color: selected ? AppColors.lightGreen : Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: selected ? Colors.green.shade300 : Colors.grey.shade200),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 4)],
-        ),
-        child: Row(children: [
-          Container(
-            width: 36, height: 36,
-            decoration: BoxDecoration(
-              color: selected ? Colors.green.shade100 : AppColors.background,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              point.type == 'counter' ? Icons.storefront_outlined : Icons.inventory_2_outlined,
-              size: 20, color: selected ? Colors.green.shade700 : AppColors.textSecondary,
-            ),
+          color: selected ? AppColors.lightYellow : Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? AppColors.primary : Colors.grey.shade200,
+            width: selected ? 1.5 : 1,
           ),
-          const SizedBox(width: 10),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(point.name, style: AppTextStyles.heading3, overflow: TextOverflow.ellipsis),
-            if (point.displayAddress.isNotEmpty)
-              Text(point.displayAddress, style: AppTextStyles.caption, overflow: TextOverflow.ellipsis),
-          ])),
-          if (loading)
-            const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.green))
-          else if (selected)
-            const Icon(Icons.check_circle, color: Colors.green, size: 22)
-          else
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6, offset: const Offset(0, 2))],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            // Network icon
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(6)),
-              child: Text(point.typeLabel, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w500)),
+              width: 40, height: 40,
+              decoration: BoxDecoration(
+                color: networkColor.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(networkIcon, size: 22, color: networkColor),
             ),
-        ]),
+            const SizedBox(width: 10),
+            // Location info
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(displayName,
+                    style: AppTextStyles.heading3,
+                    maxLines: 2, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 4),
+                // Network badge + distance
+                Row(children: [
+                  _NetworkBadge(networkName, color: networkColor),
+                  if (distanceStr != null) ...[
+                    const SizedBox(width: 6),
+                    Text(distanceStr, style: AppTextStyles.caption),
+                  ],
+                ]),
+                // Address
+                if (quote.pickupLocationAddress?.isNotEmpty == true) ...[
+                  const SizedBox(height: 4),
+                  Text(quote.pickupLocationAddress!,
+                      style: AppTextStyles.caption,
+                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                ],
+                // Trading hours
+                if (quote.pickupLocationTradingHours?.isNotEmpty == true) ...[
+                  const SizedBox(height: 3),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 1),
+                      child: Icon(Icons.access_time, size: 12, color: AppColors.textSecondary),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(quote.pickupLocationTradingHours!,
+                          style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          maxLines: 3, overflow: TextOverflow.ellipsis),
+                    ),
+                  ]),
+                ],
+                // Estimated delivery dates
+                if (dateStr.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(dateStr, style: AppTextStyles.caption),
+                ],
+              ]),
+            ),
+            const SizedBox(width: 10),
+            // Price + radio
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text('R${quote.price.toStringAsFixed(2)}', style: AppTextStyles.heading3),
+              const SizedBox(height: 6),
+              Icon(
+                selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                color: selected ? AppColors.dark : AppColors.textSecondary, size: 20,
+              ),
+            ]),
+          ]),
+        ),
       ),
+    );
+  }
+}
+
+class _NetworkBadge extends StatelessWidget {
+  final String label;
+  final Color color;
+  const _NetworkBadge(this.label, {required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Text(label,
+          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color)),
     );
   }
 }

@@ -1,8 +1,8 @@
-// Bob Go API — pickup points proxy
-// Correct endpoint: GET /v2/locations (per developer.bobgo.co.za/pickup-points/)
-// Correct response key: `locations` array
-// Bob Go requires lat/lng coordinates — no text search supported.
-// Geocodes via OSM Nominatim, then queries Bob Go by coordinates.
+// bobgo-pickup-points — Bob Go GET /v2/locations proxy (coordinate-based discovery).
+// Accepts lat/lng or bounding-box params directly — NO geocoding.
+// Preserves all original Bob Go location fields.
+// Use bobgo-checkout-rates (POST /v2/rates-at-checkout) for the checkout delivery flow.
+// SECURITY: Bob Go API key never leaves the server. JWT verification enabled.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 
@@ -11,192 +11,155 @@ const CORS = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-// Default parcel dimensions (same as bobgo-rates)
-const PARCEL = {
-  stacked_height: 20,
-  stacked_width:  25,
-  stacked_length: 30,
-  total_weight:   1,
-};
+/** Remove API key from any string that might appear in an error message. */
+function redact(text: string, apiKey: string): string {
+  if (!apiKey) return text;
+  return text.replace(new RegExp(apiKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), '[REDACTED]');
+}
 
-serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: CORS });
+type Location = Record<string, unknown>;
+
+/** Primary display name for a pickup location.
+ *  For Bob Box lockers: physical location name (e.g. "Checkers Stellenbosch").
+ *  For Pargo counters: shop name (e.g. "Clicks – Eikestad Mall").
+ *  Fallback chain matches the approved implementation brief.
+ */
+function displayName(loc: Location): string {
+  const humanName  = typeof loc.human_name   === 'string' ? loc.human_name.trim()   : '';
+  const name       = typeof loc.name         === 'string' ? loc.name.trim()         : '';
+  const fullAddr   = typeof loc.full_address === 'string' ? loc.full_address.trim() : '';
+  const addr       = typeof loc.address      === 'string' ? loc.address.trim()      : '';
+  const id         = loc.id ?? '';
+  // human_name is "" (empty string) for Pargo counters — use || not ??
+  return humanName || name || fullAddr || addr || `Pickup point ${id}`;
+}
+
+serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+
+  const apiKey = Deno.env.get('BOBGO_API_KEY') ?? '';
+  const base   = Deno.env.get('BOBGO_BASE_URL') ?? 'https://api.bobgo.co.za/v2';
+
+  if (!apiKey) {
+    console.error(JSON.stringify({ event: 'PICKUP_POINTS_ERROR', error: 'BOBGO_API_KEY not configured' }));
+    return new Response(JSON.stringify({ error: 'BOBGO_API_KEY not configured', locations: [] }), {
+      status: 500, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' },
+    });
   }
 
+  let body: Record<string, unknown> = {};
+  try { body = await req.json(); } catch { /* empty body or GET params follow */ }
+
+  // Accept coordinate params from body (Supabase functions.invoke always POSTs)
+  const lat         = body.lat         as number | undefined;
+  const lng         = body.lng         as number | undefined;
+  const minLat      = body.min_lat     as number | undefined;
+  const maxLat      = body.max_lat     as number | undefined;
+  const minLng      = body.min_lng     as number | undefined;
+  const maxLng      = body.max_lng     as number | undefined;
+  const limit       = (body.limit      as number | undefined) ?? 20;
+  const provider    = body.provider    as string | undefined; // 'bobbox' | 'pargo'
+  const locationId  = body.location_id as number | undefined;
+
+  // Build query string — no geocoding, coordinates provided directly by caller
+  const params = new URLSearchParams();
+
+  if (lat !== undefined && lng !== undefined) {
+    params.set('lat', String(lat));
+    params.set('lng', String(lng));
+  } else if (minLat !== undefined && maxLat !== undefined && minLng !== undefined && maxLng !== undefined) {
+    params.set('min_lat', String(minLat));
+    params.set('max_lat', String(maxLat));
+    params.set('min_lng', String(minLng));
+    params.set('max_lng', String(maxLng));
+  } else if (locationId !== undefined && provider !== undefined) {
+    // Specific location by ID + provider
+    params.set('location_id',  String(locationId));
+    params.set('provider_slug', provider);
+  } else {
+    return new Response(
+      JSON.stringify({ error: 'Provide lat+lng, bounding-box (min_lat/max_lat/min_lng/max_lng), or location_id+provider', locations: [] }),
+      { status: 400, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } },
+    );
+  }
+
+  if (limit)   params.set('limit', String(limit));
+
+  const url = `${base}/locations?${params.toString()}`;
+
+  console.log(JSON.stringify({ event: 'PICKUP_POINTS_REQUEST', url }));
+
+  let res: Response;
   try {
-    const apiKey  = Deno.env.get('BOBGO_API_KEY') ?? '';
-    const baseUrl = Deno.env.get('BOBGO_BASE_URL') ?? 'https://api.bobgo.co.za/v2';
-
-    if (!apiKey) {
-      return new Response(JSON.stringify({ error: 'BOBGO_API_KEY not configured', pickup_points: [], debug: 'no key' }), {
-        status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
-      });
-    }
-
-    // Read params from POST body (supabase.functions.invoke always POSTs)
-    let search = '', providerSlug = '', type = '';
-    let lat: number | null = null, lng: number | null = null;
-
-    if (req.method === 'POST') {
-      try {
-        const body = await req.json();
-        search       = body?.search   ?? '';
-        providerSlug = body?.provider ?? '';
-        type         = body?.type     ?? '';
-        lat          = body?.lat      ?? null;
-        lng          = body?.lng      ?? null;
-      } catch { /* fall through */ }
-    }
-
-    // Fallback: URL query params
-    if (!search && lat === null) {
-      const url = new URL(req.url);
-      search       = url.searchParams.get('search')   ?? '';
-      providerSlug = url.searchParams.get('provider') ?? '';
-      type         = url.searchParams.get('type')     ?? '';
-      const rawLat = url.searchParams.get('lat');
-      const rawLng = url.searchParams.get('lng');
-      if (rawLat) lat = parseFloat(rawLat);
-      if (rawLng) lng = parseFloat(rawLng);
-    }
-
-    const debug: Record<string, unknown> = { search, providerSlug, type, lat_in: lat, lng_in: lng };
-
-    // Step 1: Geocode search text to lat/lng via OSM Nominatim
-    if ((lat === null || lng === null) && search.length > 0) {
-      const geoQuery = encodeURIComponent(`${search}, South Africa`);
-      const geoUrl = `https://nominatim.openstreetmap.org/search?q=${geoQuery}&format=json&limit=1&countrycodes=za`;
-      debug.geo_url = geoUrl;
-
-      try {
-        const geoRes = await fetch(geoUrl, {
-          headers: { 'User-Agent': 'RemedyHandbook/1.0 (dispatch@willowwellness.co.za)' },
-        });
-        debug.geo_status = geoRes.status;
-
-        if (geoRes.ok) {
-          const geoData = await geoRes.json().catch(() => []);
-          debug.geo_hits = Array.isArray(geoData) ? geoData.length : 0;
-          if (Array.isArray(geoData) && geoData.length > 0) {
-            lat = parseFloat(geoData[0].lat);
-            lng = parseFloat(geoData[0].lon);
-            debug.geo_display = geoData[0].display_name;
-          }
-        } else {
-          debug.geo_error = await geoRes.text().catch(() => '');
-        }
-      } catch (geoErr) {
-        debug.geo_exception = String(geoErr);
-      }
-    }
-
-    debug.resolved_lat = lat;
-    debug.resolved_lng = lng;
-
-    if (lat === null || lng === null) {
-      return new Response(JSON.stringify({ error: 'Could not resolve location', pickup_points: [], debug }), {
-        status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
-      });
-    }
-
-    // Step 2: Call Bob Go GET /v2/locations with coordinates + parcel dimensions
-    const params = new URLSearchParams();
-    params.set('lat',   String(lat));
-    params.set('lng',   String(lng));
-    params.set('limit', '30');
-    params.set('stacked_height', String(PARCEL.stacked_height));
-    params.set('stacked_width',  String(PARCEL.stacked_width));
-    params.set('stacked_length', String(PARCEL.stacked_length));
-    params.set('total_weight',   String(PARCEL.total_weight));
-    if (providerSlug) params.set('provider_slug', providerSlug);
-
-    const fetchUrl = `${baseUrl}/locations?${params.toString()}`;
-    debug.bobgo_url = fetchUrl;
-
-    const bobGoRes = await fetch(fetchUrl, {
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
+    res = await fetch(url, {
+      method:  'GET',
+      headers: { 'Authorization': `Bearer ${apiKey}`, 'Accept': 'application/json' },
     });
-
-    const rawText = await bobGoRes.text();
-    debug.bobgo_status  = bobGoRes.status;
-    debug.bobgo_preview = rawText.slice(0, 500);
-
-    if (!bobGoRes.ok) {
-      return new Response(JSON.stringify({
-        error: `BobGo error: ${bobGoRes.status}`,
-        pickup_points: [],
-        debug,
-      }), {
-        status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
-      });
-    }
-
-    let data: Record<string, unknown>;
-    try { data = JSON.parse(rawText); } catch { data = {}; }
-
-    // Response key is `locations`
-    type RawLoc = Record<string, unknown>;
-    const rawLocs: RawLoc[] = Array.isArray(data?.locations)
-      ? data.locations as RawLoc[]
-      : Array.isArray(data)
-        ? data as unknown as RawLoc[]
-        : [];
-
-    debug.raw_count = rawLocs.length;
-
-    // Skip locations that can't accept our parcel
-    const viable = rawLocs.filter((loc) => {
-      const errors = loc.compartment_errors;
-      return !Array.isArray(errors) || errors.length === 0;
-    });
-
-    debug.viable_count = viable.length;
-
-    let points = viable.map((loc) => ({
-      id:              String(loc.id),
-      location_id:     loc.id,
-      name:            loc.human_name ?? loc.name,
-      address:         loc.address ?? loc.full_address,
-      city:            extractCity(String(loc.full_address ?? loc.address ?? '')),
-      type:            resolveType(
-                         String(loc.location_provider_slug ?? loc.provider_slug ?? ''),
-                         String(loc.type ?? ''),
-                       ),
-      provider_slug:   loc.location_provider_slug ?? loc.provider_slug,
-      bobgo_type:      loc.type,
-      operating_hours: loc.trading_hours,
-      lat:             loc.lat,
-      lng:             loc.lng,
-      active:          loc.active,
-    }));
-
-    if (type) {
-      points = points.filter(p => p.type === type || p.bobgo_type === type);
-    }
-
-    return new Response(JSON.stringify({ pickup_points: points, debug }), {
-      status: 200, headers: { ...CORS, 'Content-Type': 'application/json' },
-    });
-
-  } catch (err) {
-    return new Response(JSON.stringify({ error: String(err), pickup_points: [], debug: { exception: String(err) } }), {
-      status: 500, headers: { ...CORS, 'Content-Type': 'application/json' },
+  } catch (err: unknown) {
+    const msg = redact(String(err), apiKey);
+    console.error(JSON.stringify({ event: 'PICKUP_POINTS_ERROR', error: msg }));
+    return new Response(JSON.stringify({ error: `Network error: ${msg}`, locations: [] }), {
+      status: 502, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' },
     });
   }
+
+  const rawText = await res.text();
+
+  if (!res.ok) {
+    const safeText = redact(rawText.slice(0, 500), apiKey);
+    console.error(JSON.stringify({ event: 'PICKUP_POINTS_ERROR', http_status: res.status, body: safeText }));
+    return new Response(JSON.stringify({ error: `Bob Go returned ${res.status}`, locations: [] }), {
+      status: 200, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return new Response(JSON.stringify({ error: 'Non-JSON response from Bob Go', locations: [] }), {
+      status: 200, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+
+  const rawLocations: Location[] = Array.isArray(data.locations) ? (data.locations as Location[]) : [];
+
+  const locations = rawLocations.map((loc: Location) => ({
+    // Computed display name (approved fallback chain)
+    display_name:            displayName(loc),
+    // All original Bob Go fields preserved
+    id:                      loc.id,
+    name:                    loc.name,
+    human_name:              loc.human_name,
+    type:                    loc.type,
+    lat:                     loc.lat,
+    lng:                     loc.lng,
+    full_address:            loc.full_address,
+    address:                 loc.address,
+    trading_hours:           loc.trading_hours,
+    provider_slug:           loc.provider_slug,
+    provider_slugs:          loc.provider_slugs,
+    location_provider_slug:  loc.location_provider_slug,
+    location_provider_name:  loc.location_provider_name,
+    image_url:               loc.image_url,
+    compartment_errors:      loc.compartment_errors,
+    active:                  loc.active,
+  }));
+
+  // Apply provider filter client-specified in body
+  const filtered = provider
+    ? locations.filter((l) =>
+        String(l.location_provider_slug ?? l.provider_slug ?? '').toLowerCase() === provider.toLowerCase())
+    : locations;
+
+  console.log(JSON.stringify({
+    event:    'PICKUP_POINTS_OK',
+    total:    rawLocations.length,
+    returned: filtered.length,
+  }));
+
+  return new Response(
+    JSON.stringify({ locations: filtered, count: filtered.length }),
+    { status: 200, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } },
+  );
 });
-
-function resolveType(providerSlug: string, bobgoType: string): string {
-  if (providerSlug === 'bobbox') return 'locker';
-  if (providerSlug === 'pargo')  return 'counter';
-  if (bobgoType === 'locker')    return 'locker';
-  return 'counter';
-}
-
-function extractCity(fullAddress: string): string {
-  const parts = fullAddress.split(',').map(s => s.trim());
-  return parts.length >= 3 ? parts[parts.length - 3] : parts[0] ?? '';
-}
