@@ -37,7 +37,6 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
   // ── Courier Guy state ─────────────────────────────────────────────────────
   /// Pickup filter for CG: 'locker' | 'counter'
   String _cgPudoType = 'locker';
-  final _cgSearchCtrl = TextEditingController();
   List<PickupPoint> _cgPoints     = [];
   PickupPoint?       _cgSelectedPoint;
   bool               _cgSearching = false;
@@ -176,7 +175,6 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     _suburbCtrl.dispose();
     _cityCtrl.dispose();
     _postalCtrl.dispose();
-    _cgSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -278,10 +276,13 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
 
   // ── API calls — Courier Guy PUDO ──────────────────────────────────────────
   Future<void> _searchCGPickupPoints() async {
-    final q = _cgSearchCtrl.text.trim();
+    // Use suburb if filled, otherwise fall back to city
+    final q = _suburbCtrl.text.trim().isNotEmpty
+        ? _suburbCtrl.text.trim()
+        : _cityCtrl.text.trim();
     if (q.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Enter a suburb or city to search'),
+        content: Text('Please fill in your suburb or city first'),
         backgroundColor: Colors.red,
       ));
       return;
@@ -500,36 +501,19 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                     const SizedBox(width: 8),
                     _TypeChip(label: 'Counter', value: 'counter', group: _cgPudoType, onTap: (v) => setState(() { _cgPudoType = v; _cgPoints = []; _cgSelectedPoint = null; _selectedQuote = null; })),
                   ]),
-                  const SizedBox(height: 12),
-                  Row(children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 44,
-                        child: TextField(
-                          controller: _cgSearchCtrl,
-                          style: const TextStyle(fontSize: 13),
-                          decoration: _inputDecoration('Search by suburb or city', prefixIcon: Icons.search),
-                          onSubmitted: (_) => _searchCGPickupPoints(),
-                        ),
-                      ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      icon: _cgSearching
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
+                          : const Icon(Icons.search, size: 18),
+                      label: Text(_cgSearching ? 'Searching…' : 'Find pickup options near this address',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      onPressed: _cgSearching ? null : _searchCGPickupPoints,
+                      style: _primaryButtonStyle,
                     ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      height: 44,
-                      width: 44,
-                      child: ElevatedButton(
-                        onPressed: _cgSearching ? null : _searchCGPickupPoints,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          padding: EdgeInsets.zero, elevation: 0,
-                        ),
-                        child: _cgSearching
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
-                            : const Icon(Icons.search, color: AppColors.dark, size: 20),
-                      ),
-                    ),
-                  ]),
+                  ),
                   if (_cgSearchError != null) ...[
                     const SizedBox(height: 10),
                     _ErrorBanner(_cgSearchError!),
