@@ -91,7 +91,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     _cgSearchError   = null;
     _pudoType        = 'all';
     _cgPudoType      = 'locker';
-    _method          = DeliveryType.door2door;
+    // _method is intentionally preserved so toggling provider keeps D2D / Pickup selection
   }
 
   Future<void> _loadSupplierAddresses() async {
