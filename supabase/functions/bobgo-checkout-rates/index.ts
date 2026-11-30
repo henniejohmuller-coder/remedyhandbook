@@ -203,10 +203,24 @@ serve(async (req: Request) => {
     country:        'ZA',
   };
 
-  const suppliers: Array<{ name: string } & Record<string, unknown>> =
+  const rawSuppliers: Array<{ name: string } & Record<string, unknown>> =
     rawAddresses && rawAddresses.length > 0
       ? rawAddresses as Array<{ name: string } & Record<string, unknown>>
       : [DEFAULT_COLLECTION];
+
+  // Deduplicate by street_address — same address should only be charged once
+  // regardless of how many items in the cart come from that supplier
+  const seen = new Set<string>();
+  const suppliers = rawSuppliers.filter((s) => {
+    const key = [
+      String(s.street_address ?? '').trim().toLowerCase(),
+      String(s.city ?? '').trim().toLowerCase(),
+      String(s.code ?? '').trim(),
+    ].join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 
   // Build parcel items
   const items = cartItems && cartItems.length > 0
