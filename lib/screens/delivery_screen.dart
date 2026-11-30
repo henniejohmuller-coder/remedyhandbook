@@ -17,7 +17,7 @@ class DeliveryScreen extends StatefulWidget {
 class _DeliveryScreenState extends State<DeliveryScreen> {
   // ── Provider ─────────────────────────────────────────────────────────────
   /// 'bobgo' | 'courierguy'
-  String _shippingProvider = 'bobgo';
+  String _shippingProvider = 'courierguy';
 
   // ── Method ───────────────────────────────────────────────────────────────
   DeliveryType _method = DeliveryType.door2door;
