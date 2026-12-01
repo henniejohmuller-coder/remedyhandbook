@@ -14,6 +14,26 @@ if (-not (Test-Path "build\web\manifest.json")) {
     Write-Error "Build failed: build\web\manifest.json not found"
     exit 1
 }
+if (-not (Test-Path "build\web\sw.js")) {
+    Write-Error "Build failed: build\web\sw.js not found"
+    exit 1
+}
+if (-not (Test-Path "build\web\icons\Icon-192.png")) {
+    Write-Error "Build failed: build\web\icons\Icon-192.png not found"
+    exit 1
+}
+if (-not (Test-Path "build\web\icons\Icon-512.png")) {
+    Write-Error "Build failed: build\web\icons\Icon-512.png not found"
+    exit 1
+}
+if (-not (Test-Path "build\web\icons\Icon-maskable-192.png")) {
+    Write-Error "Build failed: build\web\icons\Icon-maskable-192.png not found"
+    exit 1
+}
+if (-not (Test-Path "build\web\icons\Icon-maskable-512.png")) {
+    Write-Error "Build failed: build\web\icons\Icon-maskable-512.png not found"
+    exit 1
+}
 
 # Stamp a cache-busting version into flutter_bootstrap.js
 $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
