@@ -150,8 +150,8 @@ class _AuthGateState extends State<_AuthGate> {
       }
       final wasLoggedIn = _loggedIn;
       if (mounted) setState(() { _loggedIn = session != null; _checked = true; });
-      // Show install prompt once after a fresh login
-      if (!wasLoggedIn && session != null && mounted) {
+      // Show install prompt on login OR on startup when already logged in
+      if (session != null && mounted) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) maybeShowInstallPrompt(context);
         });
