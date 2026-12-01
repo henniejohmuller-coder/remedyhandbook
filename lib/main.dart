@@ -9,9 +9,6 @@ import 'config.dart';
 import 'theme/app_theme.dart';
 import 'services/supabase_service.dart';
 import 'widgets/shared_widgets.dart';
-import 'widgets/install_banner.dart';
-import 'widgets/install_prompt_dialog.dart';
-import 'utils/pwa_install.dart';
 import 'widgets/navigation_guard.dart';
 import 'screens/login_screen.dart';
 import 'screens/change_password_screen.dart';
@@ -30,7 +27,6 @@ import 'screens/recipe_detail_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (kIsWeb) usePathUrlStrategy();
-  if (kIsWeb) PwaInstall.init();
   await Supabase.initialize(
     url: AppConfig.supabaseUrl,
     anonKey: AppConfig.supabaseAnonKey,
@@ -148,14 +144,7 @@ class _AuthGateState extends State<_AuthGate> {
           appFontScale.value = scale.clamp(0.8, 1.4);
         } catch (_) {}
       }
-      final wasLoggedIn = _loggedIn;
       if (mounted) setState(() { _loggedIn = session != null; _checked = true; });
-      // Show install prompt on any page load (logged in or not)
-      if (mounted) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) maybeShowInstallPrompt(context);
-        });
-      }
     });
 
     if (!stayIn) {
@@ -168,10 +157,6 @@ class _AuthGateState extends State<_AuthGate> {
     await Future.delayed(const Duration(seconds: 4));
     if (mounted && !_checked) {
       setState(() { _loggedIn = false; _checked = true; });
-      // Still show install prompt to non-logged-in visitors
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) maybeShowInstallPrompt(context);
-      });
     }
   }
 

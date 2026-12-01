@@ -40,13 +40,19 @@
   <script src="flutter_bootstrap.js" async></script>
 
   <script>
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').then(function(reg) {
-        console.log('[PWA] Service worker registered, scope:', reg.scope);
-      }).catch(function(err) {
-        console.warn('[PWA] Service worker registration failed:', err);
-      });
-    }
+    window.addEventListener('load', function () {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').then(function (reg) {
+          console.log('[PWA] Service worker registered, scope:', reg.scope);
+        }).catch(function (err) {
+          console.warn('[PWA] Service worker registration failed:', err);
+        });
+      }
+      // Passive listener — Chrome fires this after the user accepts the install prompt
+      window.addEventListener('appinstalled', function () {
+        console.log('[PWA] App installed');
+      }, { passive: true });
+    });
   </script>
 </body>
 </html>

@@ -1,7 +1,6 @@
 ﻿import "package:flutter/material.dart";
 import "../theme/app_theme.dart";
 import "../widgets/shared_widgets.dart";
-import "../widgets/install_banner.dart";
 import "../services/supabase_service.dart";
 import "login_screen.dart";
 
@@ -91,7 +90,6 @@ class _PublicRemedyScreenState extends State<PublicRemedyScreen> {
         child: Column(
           children: [
             YellowAppBar(title: name, subtitle: "$component · $origin", showBack: false),
-            const InstallBanner(),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 16),

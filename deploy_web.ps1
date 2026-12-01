@@ -1,21 +1,31 @@
 Write-Host "Building web app..." -ForegroundColor Yellow
 flutter build web --release --no-tree-shake-icons --pwa-strategy=none
-$content = Get-Content "lib\main.dart" -Raw
-if ($content -notmatch "import 'config.dart'") {
-    flutter build web --release --no-tree-shake-icons --pwa-strategy=none
+
+# Validate that key build outputs exist before post-processing
+if (-not (Test-Path "build\web\index.html")) {
+    Write-Error "Build failed: build\web\index.html not found"
+    exit 1
 }
+if (-not (Test-Path "build\web\flutter_bootstrap.js")) {
+    Write-Error "Build failed: build\web\flutter_bootstrap.js not found"
+    exit 1
+}
+if (-not (Test-Path "build\web\manifest.json")) {
+    Write-Error "Build failed: build\web\manifest.json not found"
+    exit 1
+}
+
+# Stamp a cache-busting version into flutter_bootstrap.js
 $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $bootstrap = Get-Content "build\web\flutter_bootstrap.js" -Raw
 $bootstrap = "/* v$ts */`n" + $bootstrap
 Set-Content "build\web\flutter_bootstrap.js" $bootstrap
+
+# Update the flutter_bootstrap.js script tag with the version query string
 $index = Get-Content "build\web\index.html" -Raw
 $index = $index -replace 'src="flutter_bootstrap\.js"', "src=`"flutter_bootstrap.js?v=$ts`""
-# Inject service worker registration if not already present
-if ($index -notmatch "sw\.js") {
-    $swScript = "<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('/sw.js').then(function(r){console.log('[PWA] SW registered',r.scope);}).catch(function(e){console.warn('[PWA] SW failed',e);});}</script>"
-    $index = $index -replace "</body>", "$swScript`n</body>"
-}
 Set-Content "build\web\index.html" $index
+
 Write-Host "Deploying to Firebase..." -ForegroundColor Yellow
 firebase deploy
 Write-Host "Done! Version: $ts" -ForegroundColor Green
