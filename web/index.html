@@ -40,11 +40,11 @@
   <script src="flutter_bootstrap.js" async></script>
 
   <script>
-    // Register service worker for PWA install eligibility
     if ('serviceWorker' in navigator) {
-      // service worker disabled
-      navigator.serviceWorker.addEventListener('controllerchange', function() {
-        window.location.reload();
+      navigator.serviceWorker.register('/sw.js').then(function(reg) {
+        console.log('[PWA] Service worker registered, scope:', reg.scope);
+      }).catch(function(err) {
+        console.warn('[PWA] Service worker registration failed:', err);
       });
     }
   </script>
