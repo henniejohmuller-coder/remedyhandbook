@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
@@ -56,6 +57,7 @@ class _ShopScreenState extends State<ShopScreen> {
   double _discountPct = 0;
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
+  Timer? _searchDebounce;
 
   @override
   void initState() {
@@ -90,13 +92,22 @@ class _ShopScreenState extends State<ShopScreen> {
   }
 
   void _setFilter(String v)      => setState(() { _filter      = ShopScreen._savedFilter      = v; });
-  void _setSearch(String v)      => setState(() { _search      = ShopScreen._savedSearch      = v; });
+  void _setSearch(String v) {
+    // Update controller state immediately (no visual lag)
+    ShopScreen._savedSearch = v;
+    // Debounce the expensive setState/filter rebuild by 300 ms
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _search = v);
+    });
+  }
   void _setCatFilter(String v)   => setState(() { _catFilter   = ShopScreen._savedCatFilter   = v; });
   void _setBrandFilter(String v) => setState(() { _brandFilter = ShopScreen._savedBrandFilter = v; });
 
   @override
   void dispose() {
     ShopScreen._reloadCallback = null;
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -333,6 +344,8 @@ class _ShopScreenState extends State<ShopScreen> {
                 child: TextField(
                   controller: _searchController,
                   onChanged: _setSearch,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   style: const TextStyle(fontSize: 12),
                   decoration: InputDecoration(
                     hintText: 'Search by name, ingredient, category... (use , or ;)',
