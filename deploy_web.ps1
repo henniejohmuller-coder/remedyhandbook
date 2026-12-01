@@ -1,8 +1,8 @@
 Write-Host "Building web app..." -ForegroundColor Yellow
-flutter build web --release --no-tree-shake-icons
+flutter build web --release --no-tree-shake-icons --pwa-strategy=offline-first
 $content = Get-Content "lib\main.dart" -Raw
 if ($content -notmatch "import 'config.dart'") {
-    flutter build web --release --no-tree-shake-icons
+    flutter build web --release --no-tree-shake-icons --pwa-strategy=offline-first
 }
 $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 $bootstrap = Get-Content "build\web\flutter_bootstrap.js" -Raw
