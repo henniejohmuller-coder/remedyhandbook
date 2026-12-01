@@ -150,8 +150,8 @@ class _AuthGateState extends State<_AuthGate> {
       }
       final wasLoggedIn = _loggedIn;
       if (mounted) setState(() { _loggedIn = session != null; _checked = true; });
-      // Show install prompt on login OR on startup when already logged in
-      if (session != null && mounted) {
+      // Show install prompt on any page load (logged in or not)
+      if (mounted) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) maybeShowInstallPrompt(context);
         });
@@ -166,7 +166,13 @@ class _AuthGateState extends State<_AuthGate> {
 
     // Safety fallback: if no auth event arrives within 4 s, stop the spinner
     await Future.delayed(const Duration(seconds: 4));
-    if (mounted && !_checked) setState(() { _loggedIn = false; _checked = true; });
+    if (mounted && !_checked) {
+      setState(() { _loggedIn = false; _checked = true; });
+      // Still show install prompt to non-logged-in visitors
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) maybeShowInstallPrompt(context);
+      });
+    }
   }
 
   @override
