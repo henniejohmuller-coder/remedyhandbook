@@ -1,8 +1,10 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/navigation_guard.dart';
 import '../services/supabase_service.dart';
+import '../utils/pwa_install.dart';
 import '../main.dart' show appFontScale;
 import 'admin_content_screen.dart';
 import 'admin_review_screen.dart';
@@ -36,6 +38,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _saving  = false;
   bool _isAdmin = false;
   double _fontScale = 1.0;
+  bool _installAvailable = false;
 
   late TextEditingController _nameController;
   late TextEditingController _phoneController;
@@ -56,6 +59,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _countryController   = TextEditingController();
     _avatarUrlController = TextEditingController();
     _loadProfile();
+    // Listen for native PWA install availability (web only)
+    if (kIsWeb) {
+      _installAvailable = PwaNativeInstall.isAvailable;
+      PwaNativeInstall.onAvailable = () {
+        if (mounted) setState(() => _installAvailable = true);
+      };
+      PwaNativeInstall.onDone = () {
+        if (mounted) setState(() => _installAvailable = false);
+      };
+    }
   }
 
   @override
@@ -67,6 +80,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _cityController.dispose();
     _countryController.dispose();
     _avatarUrlController.dispose();
+    if (kIsWeb) {
+      PwaNativeInstall.onAvailable = null;
+      PwaNativeInstall.onDone = null;
+    }
     super.dispose();
   }
 
@@ -531,6 +548,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           label: 'Terms & Conditions',
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PolicyScreen())),
                         ),
+                        // Install App — only shown on web when browser signals readiness
+                        if (kIsWeb && _installAvailable) ...[
+                          const Divider(height: 1, indent: 48),
+                          _MenuRow(
+                            icon: Icons.install_mobile_outlined,
+                            label: 'Install App',
+                            onTap: () => PwaNativeInstall.trigger(),
+                          ),
+                        ],
                         const Divider(height: 1, indent: 48),
                         _MenuRow(icon: Icons.info_outline, label: 'About',
                               onTap: () async {

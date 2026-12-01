@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'config.dart';
 import 'theme/app_theme.dart';
 import 'services/supabase_service.dart';
+import 'utils/pwa_install.dart';
 import 'widgets/shared_widgets.dart';
 import 'widgets/navigation_guard.dart';
 import 'screens/login_screen.dart';
@@ -27,6 +28,7 @@ import 'screens/recipe_detail_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (kIsWeb) usePathUrlStrategy();
+  if (kIsWeb) PwaNativeInstall.init();
   await Supabase.initialize(
     url: AppConfig.supabaseUrl,
     anonKey: AppConfig.supabaseAnonKey,
