@@ -35,85 +35,108 @@
     flt-glass-pane { font-size: 16px !important; }
     html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
 
-    /* ── PWA install banner ──────────────────────────────────────────── */
+    /* ── PWA install popup ───────────────────────────────────────────── */
+    #pwa-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.65);
+      z-index: 999998;
+    }
+    #pwa-overlay.visible { display: block; }
+
     #pwa-banner {
       display: none;
       position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
       z-index: 999999;
-      background: #2C1A00;
-      color: #F5F0E8;
-      align-items: center;
-      gap: 12px;
-      padding: 14px 16px;
-      box-shadow: 0 -3px 16px rgba(0,0,0,0.5);
+      background: #FFF8F0;
+      border-radius: 24px;
+      padding: 36px 28px 24px;
+      width: 300px;
+      max-width: calc(100vw - 48px);
+      text-align: center;
+      box-shadow: 0 12px 48px rgba(0,0,0,0.5);
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       box-sizing: border-box;
+      pointer-events: auto;
     }
-    #pwa-banner.visible { display: flex; }
-    #pwa-banner img {
-      width: 48px;
-      height: 48px;
-      border-radius: 10px;
-      flex-shrink: 0;
+    #pwa-banner.visible { display: block; }
+
+    #pwa-banner-icon {
+      width: 88px;
+      height: 88px;
+      border-radius: 20px;
+      margin: 0 auto 16px;
+      display: block;
+      box-shadow: 0 4px 16px rgba(44,26,0,0.25);
     }
-    #pwa-banner-text { flex: 1; min-width: 0; }
     #pwa-banner-title {
-      font-size: 15px;
-      font-weight: 700;
-      margin-bottom: 2px;
+      font-size: 22px;
+      font-weight: 800;
+      color: #2C1A00;
+      margin-bottom: 8px;
+      letter-spacing: -0.3px;
     }
     #pwa-banner-sub {
-      font-size: 12px;
-      opacity: 0.75;
+      font-size: 14px;
+      color: #6B4A2A;
+      margin-bottom: 28px;
+      line-height: 1.55;
+      min-height: 42px;
     }
     #pwa-install-btn {
-      background: #8B5E3C;
-      color: #F5F0E8;
+      display: block;
+      width: 100%;
+      background: #2C1A00;
+      color: #F5E6C8;
       border: none;
-      padding: 11px 20px;
-      border-radius: 8px;
-      font-size: 15px;
-      font-weight: 700;
+      padding: 16px;
+      border-radius: 14px;
+      font-size: 18px;
+      font-weight: 800;
       cursor: pointer;
-      white-space: nowrap;
-      flex-shrink: 0;
+      margin-bottom: 14px;
+      letter-spacing: 0.2px;
       -webkit-tap-highlight-color: transparent;
+      pointer-events: auto;
     }
+    #pwa-install-btn:active { opacity: 0.85; }
     #pwa-dismiss-btn {
+      display: block;
       background: transparent;
-      color: #F5F0E8;
+      color: #8B6A4A;
       border: none;
-      font-size: 22px;
-      line-height: 1;
+      font-size: 14px;
       cursor: pointer;
-      padding: 4px 6px;
-      opacity: 0.65;
-      flex-shrink: 0;
+      padding: 6px;
+      width: 100%;
       -webkit-tap-highlight-color: transparent;
+      pointer-events: auto;
     }
   </style>
 </head>
 <body>
 
-  <!-- PWA install banner — shown as soon as browser fires beforeinstallprompt.
-       Pure HTML/JS; works before Flutter loads. No Flutter dependency. -->
-  <div id="pwa-banner" role="banner" aria-label="Install app">
-    <img src="icons/Icon-192.png" alt="Remedy Handbook icon">
-    <div id="pwa-banner-text">
-      <div id="pwa-banner-title">Remedy Handbook</div>
-      <div id="pwa-banner-sub">Install the app on your device</div>
-    </div>
-    <button id="pwa-install-btn">Install</button>
-    <button id="pwa-dismiss-btn" aria-label="Dismiss">&#x2715;</button>
+  <!-- Semi-transparent overlay behind the popup -->
+  <div id="pwa-overlay"></div>
+
+  <!-- PWA install popup — centered modal, no Flutter dependency -->
+  <div id="pwa-banner" role="dialog" aria-modal="true" aria-label="Install Remedy Handbook">
+    <img id="pwa-banner-icon" src="icons/Icon-192.png" alt="Remedy Handbook icon">
+    <div id="pwa-banner-title">Remedy Handbook</div>
+    <div id="pwa-banner-sub">Install the app on your device</div>
+    <button id="pwa-install-btn">&#x2B07;&#xFE0F;&nbsp; Install App</button>
+    <button id="pwa-dismiss-btn">Not now</button>
   </div>
 
   <script src="flutter_bootstrap.js" async></script>
 
   <script>
     // ── PWA Install ────────────────────────────────────────────────────────────
+    var _overlay    = document.getElementById('pwa-overlay');
     var _banner     = document.getElementById('pwa-banner');
     var _subEl      = document.getElementById('pwa-banner-sub');
     var _installBtn = document.getElementById('pwa-install-btn');
@@ -133,26 +156,28 @@
 
     function _showBanner() {
       if (_dismissed || _isStandalone()) return;
+      _overlay.classList.add('visible');
       _banner.classList.add('visible');
     }
     function _hideBanner() {
+      _overlay.classList.remove('visible');
       _banner.classList.remove('visible');
     }
 
-    // Update banner subtitle + button visibility based on what's possible
+    // Update popup subtitle + button based on what the browser supports
     function _updateBanner() {
       if (window._pwaInstallEvent) {
-        // Native dialog available — show Install button
-        _subEl.textContent = 'Install the app on your device';
-        _installBtn.style.display = '';
+        // Native install dialog available — big Install button
+        _subEl.textContent = 'Get quick access — add it to your home screen now.';
+        _installBtn.style.display = 'block';
       } else if (_isIOS()) {
-        // iOS Safari: Apple blocks programmatic install
-        _subEl.textContent = 'Tap Share ↑ then “Add to Home Screen”';
+        // iOS Safari: Apple does not allow programmatic install
+        _subEl.textContent = 'Tap the Share ↑ button at the bottom of your browser, then choose “Add to Home Screen”.';
         _installBtn.style.display = 'none';
       } else {
-        // Chrome desktop / Android without event yet (or after cooldown)
-        // Chrome still shows the ⊞ install icon in the address bar
-        _subEl.textContent = 'Tap the ⊞ install icon in the address bar above';
+        // Chrome desktop / Android: event not yet fired (cooldown or first visit)
+        // Chrome still shows its own install icon in the address bar
+        _subEl.textContent = 'Click the install icon (⊞) in the browser address bar above to add this app to your device.';
         _installBtn.style.display = 'none';
       }
     }
