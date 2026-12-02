@@ -51,9 +51,18 @@
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();                          // suppress automatic promotion
       window._pwaInstallEvent = e;
-      // Tell Flutter the button should become visible
+      window._pwaInstallReady = true;
+      // Fire now — Flutter may already be listening; if not, init() will catch it
       document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
     });
+
+    // Called by Flutter after it has registered its DOM listeners.
+    // If the install event already arrived, re-dispatch so Flutter hears it.
+    window.pwaFlutterReady = function () {
+      if (window._pwaInstallReady) {
+        document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
+      }
+    };
 
     // Called by Flutter when the user taps the Install App button.
     // Shows the browser's native "Add to Home Screen" / "Install" dialog.

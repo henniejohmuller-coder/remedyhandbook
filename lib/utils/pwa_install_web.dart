@@ -20,14 +20,9 @@ class PwaNativeInstall {
   static void Function()? onDone;
 
   static void init() {
-    // beforeinstallprompt almost always fires before Flutter initialises.
-    // Check window._pwaInstallEvent via JS eval so we see the value that
-    // index.html stored before the Dart runtime started.
-    final alreadyCaptured = _jsHasInstallEvent();
-    if (alreadyCaptured) {
-      _available = true;
-    }
-
+    // Register DOM listeners first, then tell index.html we're ready.
+    // index.html's pwaFlutterReady() re-dispatches pwaInstallAvailable if the
+    // beforeinstallprompt event already arrived before Dart initialised.
     html.document.addEventListener('pwaInstallAvailable', (e) {
       _available = true;
       onAvailable?.call();
@@ -36,18 +31,12 @@ class PwaNativeInstall {
       _available = false;
       onDone?.call();
     });
-  }
 
-  /// Returns true if window._pwaInstallEvent is a non-null object.
-  static bool _jsHasInstallEvent() {
+    // Signal index.html that listeners are in place; triggers replay if needed.
     try {
-      // Use JS eval to reliably read a window property set before Dart loaded.
-      final result = js.context.callMethod('eval', [
-        'typeof window._pwaInstallEvent === "object" && window._pwaInstallEvent !== null'
-      ]);
-      return result == true;
+      js.context.callMethod('pwaFlutterReady');
     } catch (_) {
-      return false;
+      // pwaFlutterReady not defined — older build, ignore.
     }
   }
 
