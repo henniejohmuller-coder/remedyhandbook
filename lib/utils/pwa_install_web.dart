@@ -20,6 +20,14 @@ class PwaNativeInstall {
   static void Function()? onDone;
 
   static void init() {
+    // beforeinstallprompt often fires before Flutter initialises.
+    // If index.html already captured it, mark available immediately so
+    // that initState() reads the correct value on first build.
+    if (js.context.hasProperty('_pwaInstallEvent') &&
+        js.context['_pwaInstallEvent'] != null) {
+      _available = true;
+    }
+
     html.document.addEventListener('pwaInstallAvailable', (e) {
       _available = true;
       onAvailable?.call();
