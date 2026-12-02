@@ -135,15 +135,15 @@
   <script src="flutter_bootstrap.js" async></script>
 
   <script>
-    // ── PWA Install ────────────────────────────────────────────────────────────
+    // ── PWA Install — Reference Implementation ────────────────────────────────
+    // Single shared handler for all platforms (spec §2).
+    // Always calls event.preventDefault(). No platform-specific branches.
     var _overlay    = document.getElementById('pwa-overlay');
     var _banner     = document.getElementById('pwa-banner');
     var _subEl      = document.getElementById('pwa-banner-sub');
     var _installBtn = document.getElementById('pwa-install-btn');
     var _dismissBtn = document.getElementById('pwa-dismiss-btn');
 
-    window._pwaInstallEvent = null;
-    window._pwaInstallReady = false;
     var _dismissed = false;
 
     function _isStandalone() {
@@ -167,111 +167,122 @@
       _banner.classList.remove('visible');
     }
 
-    // Update popup subtitle based on platform; Install button is ALWAYS visible
-    function _updateBanner() {
-      if (_isIOS()) {
-        _subEl.textContent = 'Add this app to your home screen for quick access.';
-      } else {
-        _subEl.textContent = 'Add this app to your home screen for quick access.';
-      }
-    }
+    // ── Reference implementation ───────────────────────────────────────────────
+    var deferredInstallPrompt = null;
 
-    // Capture browser install event (Chrome/Edge desktop + Android Chrome)
-    window.addEventListener('beforeinstallprompt', function (e) {
-      // On Android: do NOT preventDefault — let Chrome show its own native
-      // mini-infobar at the bottom. We store the event so our Install button
-      // can also call event.prompt() as a second path.
-      // On Desktop: suppress Chrome's infobar (doesn't apply anyway on desktop)
-      // so our popup is the only prompt shown.
-      if (!_isAndroid()) {
-        e.preventDefault();
-      }
-      window._pwaInstallEvent = e;
-      window._pwaInstallReady = true;
-      _updateBanner();   // switch button from fallback text to Install App
+    window.addEventListener('beforeinstallprompt', function(event) {
+      event.preventDefault();  // Always, all platforms — never skip on Android
+      deferredInstallPrompt = event;
+      console.log('[PWA] beforeinstallprompt captured', {
+        platforms: event.platforms,
+        timestamp: new Date().toISOString()
+      });
+      window.dispatchEvent(new Event('pwa-install-ready'));
+      // Show install popup
+      _subEl.textContent = 'Install the app on your device';
       _showBanner();
+      // Also dispatch for Flutter integration
       document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
-      console.log('[PWA] Install prompt captured, android=' + _isAndroid());
     });
 
-    // Called by the Install button (HTML banner) or by Flutter via pwaInstall()
-    window.pwaInstall = function () {
-      var ev = window._pwaInstallEvent;
-      if (ev) {
-        // Native dialog — best path (Chrome/Edge/Android Chrome)
-        _hideBanner();
-        ev.prompt();
-        window._pwaInstallEvent = null;
-        window._pwaInstallReady = false;
-        document.dispatchEvent(new CustomEvent('pwaInstallDone'));
-      } else if (_isIOS()) {
-        // iOS Safari: no programmatic install possible
-        _subEl.innerHTML = 'Tap the <strong>Share ↑</strong> button at the bottom of Safari, then tap <strong>“Add to Home Screen”</strong>.';
-        _installBtn.textContent = 'OK';
-        _installBtn.onclick = function () { _dismissed = true; _hideBanner(); };
-      } else if (_isAndroid()) {
-        // Android Chrome: event not captured — guide to 3-dot menu
-        _subEl.innerHTML = 'Tap the <strong>⋮ menu</strong> at the top right of Chrome, then tap <strong>“Add to Home screen”</strong>.';
-        _installBtn.textContent = 'OK';
-        _installBtn.onclick = function () { _dismissed = true; _hideBanner(); };
-      } else {
-        // Desktop Chrome/Edge: address-bar install icon
-        _subEl.innerHTML = 'Click the <strong>⊞ install icon</strong> on the right side of the address bar, then click <strong>Install</strong>.';
-        _installBtn.textContent = 'OK';
-        _installBtn.onclick = function () { _dismissed = true; _hideBanner(); };
+    window.pwaCanInstall = function() {
+      return deferredInstallPrompt !== null;
+    };
+
+    window.pwaPromptInstall = async function() {
+      var event = deferredInstallPrompt;
+      console.log('[PWA] Install clicked', {
+        eventAvailable: event !== null,
+        userActivation: navigator.userActivation && navigator.userActivation.isActive
+      });
+      if (!event) {
+        console.error('[PWA] Installation event unavailable');
+        return 'unavailable';
+      }
+      deferredInstallPrompt = null;
+      try {
+        await event.prompt();
+        var choice = await event.userChoice;
+        console.log('[PWA] Native installation result', choice);
+        return choice.outcome;
+      } catch (error) {
+        console.error('[PWA] Native installation error', error);
+        return 'error';
       }
     };
 
-    _installBtn.addEventListener('click', function () {
-      window.pwaInstall();
-    });
-
-    _dismissBtn.addEventListener('click', function () {
-      _dismissed = true;
+    window.addEventListener('appinstalled', function() {
+      deferredInstallPrompt = null;
       _hideBanner();
-      // Keep _pwaInstallEvent so Flutter Profile button can still trigger it
-    });
-
-    // Hide banner once the app is installed through any browser UI
-    window.addEventListener('appinstalled', function () {
-      window._pwaInstallEvent = null;
-      window._pwaInstallReady = false;
-      _hideBanner();
+      console.log('[PWA] Browser reported app installed');
       document.dispatchEvent(new CustomEvent('pwaInstallDone'));
-      console.log('[PWA] App installed');
-    }, { passive: true });
+    });
+
+    // ── Legacy alias kept for Flutter compatibility ────────────────────────────
+    window.pwaInstall = async function() {
+      var outcome = await window.pwaPromptInstall();
+      if (outcome === 'accepted') {
+        _hideBanner();
+        document.dispatchEvent(new CustomEvent('pwaInstallDone'));
+      }
+      return outcome;
+    };
 
     // Called by Flutter after its DOM listeners are attached
-    window.pwaFlutterReady = function () {
-      if (window._pwaInstallReady) {
+    window.pwaFlutterReady = function() {
+      if (deferredInstallPrompt !== null) {
         document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
       }
     };
 
-    // ── Universal banner: show for ALL browser users (not standalone) ──────────
-    // Fires 2 s after load — no dependency on beforeinstallprompt.
-    // Shows native Install button when Chrome provides the event;
-    // falls back to address-bar or Share instructions otherwise.
-    window.addEventListener('load', function () {
-      // Service worker
+    // ── Install button click handler ───────────────────────────────────────────
+    _installBtn.addEventListener('click', async function() {
+      var outcome = await window.pwaPromptInstall();
+      if (outcome === 'accepted') {
+        _hideBanner();
+        document.dispatchEvent(new CustomEvent('pwaInstallDone'));
+      } else if (outcome === 'unavailable') {
+        // No install event available — show platform-specific fallback
+        if (_isIOS()) {
+          _subEl.innerHTML = 'Tap the <strong>Share ↑</strong> button at the bottom of Safari, then tap <strong>”Add to Home Screen”</strong>.';
+        } else if (_isAndroid()) {
+          _subEl.innerHTML = 'Tap the <strong>⋮ menu</strong> at the top right of Chrome, then tap <strong>”Add to Home screen”</strong>.';
+        } else {
+          _subEl.innerHTML = 'Click the <strong>⊞ install icon</strong> in the address bar, then click <strong>Install</strong>.';
+        }
+        _installBtn.textContent = 'OK';
+        _installBtn.onclick = function() { _dismissed = true; _hideBanner(); };
+      }
+      // On 'dismissed' or 'error': keep banner open — Chrome will re-fire
+      // beforeinstallprompt and re-enable the Install button automatically.
+    });
+
+    _dismissBtn.addEventListener('click', function() {
+      _dismissed = true;
+      _hideBanner();
+    });
+
+    // ── Show banner 2 s after load (not in standalone mode) ───────────────────
+    window.addEventListener('load', function() {
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').then(function (reg) {
+        navigator.serviceWorker.register('/sw.js').then(function(reg) {
           console.log('[PWA] Service worker registered, scope:', reg.scope);
-        }).catch(function (err) {
+        }).catch(function(err) {
           console.warn('[PWA] Service worker registration failed:', err);
         });
       }
 
-      // Show banner after a short delay so Flutter finishes loading first
-      setTimeout(function () {
+      setTimeout(function() {
         if (_isStandalone()) {
           console.log('[PWA] Running as installed app — banner suppressed');
           return;
         }
-        _updateBanner();
         _showBanner();
-        console.log('[PWA] Universal banner shown (standalone=' + _isStandalone() +
-                    ', promptAvailable=' + !!window._pwaInstallEvent + ')');
+        console.log('[PWA] Banner shown', {
+          standalone: _isStandalone(),
+          promptAvailable: deferredInstallPrompt !== null,
+          platform: _isAndroid() ? 'android' : _isIOS() ? 'ios' : 'desktop'
+        });
       }, 2000);
     });
   </script>

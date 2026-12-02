@@ -40,8 +40,30 @@ class PwaNativeInstall {
     }
   }
 
+  /// True when the browser's install event is captured and ready.
+  /// Calls window.pwaCanInstall() from the reference implementation.
+  static bool get canInstall {
+    try {
+      return js.context.callMethod('pwaCanInstall') == true;
+    } catch (_) {
+      return _available;
+    }
+  }
+
   /// Triggers the browser's native install dialog.
+  /// Uses window.pwaPromptInstall() (async reference implementation).
+  /// Falls back to legacy window.pwaInstall() on older builds.
   static void trigger() {
-    js.context.callMethod('pwaInstall');
+    try {
+      // pwaPromptInstall is async — fire-and-forget from Dart.
+      // Completion is signalled via the pwaInstallDone DOM event.
+      js.context.callMethod('pwaPromptInstall');
+    } catch (_) {
+      try {
+        js.context.callMethod('pwaInstall');
+      } catch (_) {
+        // Neither function available — ignore.
+      }
+    }
   }
 }
