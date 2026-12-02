@@ -20,11 +20,11 @@ class PwaNativeInstall {
   static void Function()? onDone;
 
   static void init() {
-    // beforeinstallprompt often fires before Flutter initialises.
-    // If index.html already captured it, mark available immediately so
-    // that initState() reads the correct value on first build.
-    if (js.context.hasProperty('_pwaInstallEvent') &&
-        js.context['_pwaInstallEvent'] != null) {
+    // beforeinstallprompt almost always fires before Flutter initialises.
+    // Check window._pwaInstallEvent via JS eval so we see the value that
+    // index.html stored before the Dart runtime started.
+    final alreadyCaptured = _jsHasInstallEvent();
+    if (alreadyCaptured) {
       _available = true;
     }
 
@@ -36,6 +36,19 @@ class PwaNativeInstall {
       _available = false;
       onDone?.call();
     });
+  }
+
+  /// Returns true if window._pwaInstallEvent is a non-null object.
+  static bool _jsHasInstallEvent() {
+    try {
+      // Use JS eval to reliably read a window property set before Dart loaded.
+      final result = js.context.callMethod('eval', [
+        'typeof window._pwaInstallEvent === "object" && window._pwaInstallEvent !== null'
+      ]);
+      return result == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Triggers the browser's native install dialog.
