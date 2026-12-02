@@ -178,12 +178,20 @@
 
     // Capture browser install event (Chrome/Edge desktop + Android Chrome)
     window.addEventListener('beforeinstallprompt', function (e) {
-      e.preventDefault();
+      // On Android: do NOT preventDefault — let Chrome show its own native
+      // mini-infobar at the bottom. We store the event so our Install button
+      // can also call event.prompt() as a second path.
+      // On Desktop: suppress Chrome's infobar (doesn't apply anyway on desktop)
+      // so our popup is the only prompt shown.
+      if (!_isAndroid()) {
+        e.preventDefault();
+      }
       window._pwaInstallEvent = e;
       window._pwaInstallReady = true;
+      _updateBanner();   // switch button from fallback text to Install App
       _showBanner();
       document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
-      console.log('[PWA] Install prompt captured');
+      console.log('[PWA] Install prompt captured, android=' + _isAndroid());
     });
 
     // Called by the Install button (HTML banner) or by Flutter via pwaInstall()
