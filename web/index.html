@@ -34,53 +34,146 @@
     body { font-size: 16px !important; }
     flt-glass-pane { font-size: 16px !important; }
     html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+
+    /* ── PWA install banner ──────────────────────────────────────────── */
+    #pwa-banner {
+      display: none;
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 999999;
+      background: #2C1A00;
+      color: #F5F0E8;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 -3px 16px rgba(0,0,0,0.5);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      box-sizing: border-box;
+    }
+    #pwa-banner.visible { display: flex; }
+    #pwa-banner img {
+      width: 48px;
+      height: 48px;
+      border-radius: 10px;
+      flex-shrink: 0;
+    }
+    #pwa-banner-text { flex: 1; min-width: 0; }
+    #pwa-banner-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+    #pwa-banner-sub {
+      font-size: 12px;
+      opacity: 0.75;
+    }
+    #pwa-install-btn {
+      background: #8B5E3C;
+      color: #F5F0E8;
+      border: none;
+      padding: 11px 20px;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #pwa-dismiss-btn {
+      background: transparent;
+      color: #F5F0E8;
+      border: none;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      padding: 4px 6px;
+      opacity: 0.65;
+      flex-shrink: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
   </style>
 </head>
 <body>
+
+  <!-- PWA install banner — shown as soon as browser fires beforeinstallprompt.
+       Pure HTML/JS; works before Flutter loads. No Flutter dependency. -->
+  <div id="pwa-banner" role="banner" aria-label="Install app">
+    <img src="icons/Icon-192.png" alt="Remedy Handbook icon">
+    <div id="pwa-banner-text">
+      <div id="pwa-banner-title">Remedy Handbook</div>
+      <div id="pwa-banner-sub">Install the app on your device</div>
+    </div>
+    <button id="pwa-install-btn">Install</button>
+    <button id="pwa-dismiss-btn" aria-label="Dismiss">&#x2715;</button>
+  </div>
 
   <script src="flutter_bootstrap.js" async></script>
 
   <script>
     // ── PWA Install ────────────────────────────────────────────────────────────
-    // Intercept beforeinstallprompt so we control when the native dialog fires.
-    // Calling preventDefault() suppresses the automatic mini-infobar/address-bar
-    // promotion; the native "Add to Home Screen" dialog is then triggered by the
-    // Install App button via window.pwaInstall().
+    var _banner   = document.getElementById('pwa-banner');
+    var _installBtn = document.getElementById('pwa-install-btn');
+    var _dismissBtn = document.getElementById('pwa-dismiss-btn');
+
     window._pwaInstallEvent = null;
+    window._pwaInstallReady = false;
+
+    function _showBanner() {
+      _banner.classList.add('visible');
+    }
+    function _hideBanner() {
+      _banner.classList.remove('visible');
+    }
 
     window.addEventListener('beforeinstallprompt', function (e) {
-      e.preventDefault();                          // suppress automatic promotion
+      e.preventDefault();
       window._pwaInstallEvent = e;
       window._pwaInstallReady = true;
-      // Fire now — Flutter may already be listening; if not, init() will catch it
+      _showBanner();
+      // Also notify Flutter in case it's already listening
       document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
+      console.log('[PWA] Install prompt ready — banner shown');
     });
 
-    // Called by Flutter after it has registered its DOM listeners.
-    // If the install event already arrived, re-dispatch so Flutter hears it.
+    // Called by the Install button (HTML banner) or by Flutter
+    window.pwaInstall = function () {
+      var ev = window._pwaInstallEvent;
+      if (!ev) return;
+      _hideBanner();
+      ev.prompt();
+      window._pwaInstallEvent = null;
+      window._pwaInstallReady = false;
+      document.dispatchEvent(new CustomEvent('pwaInstallDone'));
+    };
+
+    _installBtn.addEventListener('click', function () {
+      window.pwaInstall();
+    });
+
+    _dismissBtn.addEventListener('click', function () {
+      _hideBanner();
+      // Keep _pwaInstallEvent so Flutter Profile button can still trigger it
+    });
+
+    // Hide banner if the user installs through the browser's own UI
+    window.addEventListener('appinstalled', function () {
+      window._pwaInstallEvent = null;
+      window._pwaInstallReady = false;
+      _hideBanner();
+      document.dispatchEvent(new CustomEvent('pwaInstallDone'));
+      console.log('[PWA] App installed');
+    }, { passive: true });
+
+    // Called by Flutter after its DOM listeners are attached, so it can also
+    // react to an install event that arrived before Dart initialised.
     window.pwaFlutterReady = function () {
       if (window._pwaInstallReady) {
         document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
       }
     };
-
-    // Called by Flutter when the user taps the Install App button.
-    // Shows the browser's native "Add to Home Screen" / "Install" dialog.
-    window.pwaInstall = function () {
-      var ev = window._pwaInstallEvent;
-      if (!ev) return;
-      ev.prompt();                                 // native browser dialog appears
-      window._pwaInstallEvent = null;
-      // Hide the button once the event is consumed (prompt() can only be called once)
-      document.dispatchEvent(new CustomEvent('pwaInstallDone'));
-    };
-
-    // Also hide the button if the app was installed through the browser's own UI
-    window.addEventListener('appinstalled', function () {
-      window._pwaInstallEvent = null;
-      document.dispatchEvent(new CustomEvent('pwaInstallDone'));
-      console.log('[PWA] App installed');
-    }, { passive: true });
 
     // ── Service Worker ─────────────────────────────────────────────────────────
     window.addEventListener('load', function () {
