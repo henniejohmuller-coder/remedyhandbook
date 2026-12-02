@@ -164,21 +164,12 @@
       _banner.classList.remove('visible');
     }
 
-    // Update popup subtitle + button based on what the browser supports
+    // Update popup subtitle based on platform; Install button is ALWAYS visible
     function _updateBanner() {
-      if (window._pwaInstallEvent) {
-        // Native install dialog available — big Install button
-        _subEl.textContent = 'Get quick access — add it to your home screen now.';
-        _installBtn.style.display = 'block';
-      } else if (_isIOS()) {
-        // iOS Safari: Apple does not allow programmatic install
-        _subEl.textContent = 'Tap the Share ↑ button at the bottom of your browser, then choose “Add to Home Screen”.';
-        _installBtn.style.display = 'none';
+      if (_isIOS()) {
+        _subEl.textContent = 'Add this app to your home screen for quick access.';
       } else {
-        // Chrome desktop / Android: event not yet fired (cooldown or first visit)
-        // Chrome still shows its own install icon in the address bar
-        _subEl.textContent = 'Click the install icon (⊞) in the browser address bar above to add this app to your device.';
-        _installBtn.style.display = 'none';
+        _subEl.textContent = 'Add this app to your home screen for quick access.';
       }
     }
 
@@ -187,7 +178,6 @@
       e.preventDefault();
       window._pwaInstallEvent = e;
       window._pwaInstallReady = true;
-      _updateBanner();
       _showBanner();
       document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
       console.log('[PWA] Install prompt captured');
@@ -196,12 +186,24 @@
     // Called by the Install button (HTML banner) or by Flutter via pwaInstall()
     window.pwaInstall = function () {
       var ev = window._pwaInstallEvent;
-      if (!ev) return;
-      _hideBanner();
-      ev.prompt();
-      window._pwaInstallEvent = null;
-      window._pwaInstallReady = false;
-      document.dispatchEvent(new CustomEvent('pwaInstallDone'));
+      if (ev) {
+        // Native dialog — best path (Chrome/Edge/Android Chrome)
+        _hideBanner();
+        ev.prompt();
+        window._pwaInstallEvent = null;
+        window._pwaInstallReady = false;
+        document.dispatchEvent(new CustomEvent('pwaInstallDone'));
+      } else if (_isIOS()) {
+        // iOS: show share-sheet instruction inline
+        _subEl.textContent = 'Tap the Share ↑ button at the bottom of Safari, then tap “Add to Home Screen”.';
+        _installBtn.textContent = 'Got it ✓';
+        _installBtn.onclick = function () { _dismissed = true; _hideBanner(); };
+      } else {
+        // Chrome desktop/Android: address-bar install icon fallback
+        _subEl.textContent = 'Tap the ⊞ install icon in the address bar at the top of your browser, then tap Install.';
+        _installBtn.textContent = 'Got it ✓';
+        _installBtn.onclick = function () { _dismissed = true; _hideBanner(); };
+      }
     };
 
     _installBtn.addEventListener('click', function () {
