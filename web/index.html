@@ -153,6 +153,9 @@
     function _isIOS() {
       return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
     }
+    function _isAndroid() {
+      return /android/i.test(navigator.userAgent);
+    }
 
     function _showBanner() {
       if (_dismissed || _isStandalone()) return;
@@ -194,13 +197,18 @@
         window._pwaInstallReady = false;
         document.dispatchEvent(new CustomEvent('pwaInstallDone'));
       } else if (_isIOS()) {
-        // iOS: show share-sheet instruction inline
-        _subEl.textContent = 'Tap the Share ↑ button at the bottom of Safari, then tap “Add to Home Screen”.';
+        // iOS Safari: no programmatic install possible
+        _subEl.innerHTML = 'Tap the <strong>Share ↑</strong> button at the bottom of Safari, then tap <strong>“Add to Home Screen”</strong>.';
+        _installBtn.textContent = 'Got it ✓';
+        _installBtn.onclick = function () { _dismissed = true; _hideBanner(); };
+      } else if (_isAndroid()) {
+        // Android Chrome: event not captured — guide to 3-dot menu
+        _subEl.innerHTML = 'Tap the <strong>⋮ menu</strong> at the top right of Chrome, then tap <strong>“Add to Home screen”</strong>.';
         _installBtn.textContent = 'Got it ✓';
         _installBtn.onclick = function () { _dismissed = true; _hideBanner(); };
       } else {
-        // Chrome desktop/Android: address-bar install icon fallback
-        _subEl.textContent = 'Tap the ⊞ install icon in the address bar at the top of your browser, then tap Install.';
+        // Desktop Chrome/Edge: address-bar install icon
+        _subEl.innerHTML = 'Click the <strong>⊞ install icon</strong> on the right side of the address bar above, then click <strong>Install</strong>.';
         _installBtn.textContent = 'Got it ✓';
         _installBtn.onclick = function () { _dismissed = true; _hideBanner(); };
       }
