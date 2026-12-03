@@ -196,24 +196,53 @@ class _CategoryScreenState extends State<CategoryScreen> {
   }
 
   int _countForSubcategory(String sub) {
-    final cache = _mode == _FindMode.herbal ? _subCountCache : _prodSubCountCache;
-    final catKey = _selCategory != null ? _normalize(_selCategory) : '';
-    return cache['$catKey|${_normalize(sub)}'] ?? 0;
+    if (_mode == _FindMode.herbal) {
+      var rems = _remedies;
+      if (_selCategory != null) {
+        rems = rems.where((r) => _normalize(r['filter_category']) == _normalize(_selCategory)).toList();
+      }
+      return rems.where((r) => _normalize(r['filter_subcategory']) == _normalize(sub)).length;
+    } else {
+      var rows = _allProductSkuRows;
+      if (_selCategory != null) {
+        rows = rows.where((r) => _normalize(r['category']) == _normalize(_selCategory)).toList();
+      }
+      return rows.where((r) => _normalize(r['subcategory']) == _normalize(sub)).length;
+    }
   }
 
   int _countForIllness(String ill) {
-    final cache = _mode == _FindMode.herbal ? _illCountCache : _prodIllCountCache;
-    final catKey = _normalize(_selCategory ?? '');
-    final subKey = _normalize(_selSubcategory ?? '');
-    return cache['$catKey|$subKey|${_normalize(ill)}'] ?? 0;
+    if (_mode == _FindMode.herbal) {
+      var rems = _remedies;
+      if (_selCategory    != null) rems = rems.where((r) => _normalize(r['filter_category'])    == _normalize(_selCategory)).toList();
+      if (_selSubcategory != null) rems = rems.where((r) => _normalize(r['filter_subcategory']) == _normalize(_selSubcategory)).toList();
+      return rems.where((r) => _normalize(r['filter_illness']) == _normalize(ill)).length;
+    } else {
+      var rows = _allProductSkuRows;
+      if (_selCategory    != null) rows = rows.where((r) => _normalize(r['category'])    == _normalize(_selCategory)).toList();
+      if (_selSubcategory != null) rows = rows.where((r) => _normalize(r['subcategory']) == _normalize(_selSubcategory)).toList();
+      return rows.where((r) => _normalize(r['illness']) == _normalize(ill)).length;
+    }
   }
 
   int _countForSymptom(String sym) {
-    final cache = _mode == _FindMode.herbal ? _symCountCache : _prodSymCountCache;
-    final catKey = _normalize(_selCategory ?? '');
-    final subKey = _normalize(_selSubcategory ?? '');
-    final illKey = _normalize(_selIllness ?? '');
-    return cache['$catKey|$subKey|$illKey|${_normalize(sym)}'] ?? 0;
+    if (_mode == _FindMode.herbal) {
+      var rems = _remedies;
+      if (_selCategory    != null) rems = rems.where((r) => _normalize(r['filter_category'])    == _normalize(_selCategory)).toList();
+      if (_selSubcategory != null) rems = rems.where((r) => _normalize(r['filter_subcategory']) == _normalize(_selSubcategory)).toList();
+      if (_selIllness     != null) rems = rems.where((r) => _normalize(r['filter_illness'])     == _normalize(_selIllness)).toList();
+      return rems.where((r) {
+        final syms = r['filter_symptoms'];
+        if (syms is List) return syms.any((s) => _normalize(s) == _normalize(sym));
+        return false;
+      }).length;
+    } else {
+      var rows = _allProductSkuRows;
+      if (_selCategory    != null) rows = rows.where((r) => _normalize(r['category'])    == _normalize(_selCategory)).toList();
+      if (_selSubcategory != null) rows = rows.where((r) => _normalize(r['subcategory']) == _normalize(_selSubcategory)).toList();
+      if (_selIllness     != null) rows = rows.where((r) => _normalize(r['illness'])     == _normalize(_selIllness)).toList();
+      return rows.where((r) => _normalize(r['symptom']) == _normalize(sym)).length;
+    }
   }
 
   int _countForRow(Map<String, dynamic> row) {
