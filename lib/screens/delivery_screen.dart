@@ -442,6 +442,10 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
 
                 const SizedBox(height: 20),
 
+                // ── Get quote heading ────────────────────────────────────
+                _sectionLabel('Get Delivery Quote'),
+                const SizedBox(height: 20),
+
                 // ── Address fields ───────────────────────────────────────
                 _sectionLabel('Delivery address'),
                 const SizedBox(height: 10),
