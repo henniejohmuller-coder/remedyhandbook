@@ -13,7 +13,6 @@
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
   <link rel="icon" type="image/png" href="favicon.png"/>
   <title>Remedy Handbook</title>
-  <!-- Open Graph for WhatsApp / social sharing -->
   <meta property="og:title" content="Remedy Handbook">
   <meta property="og:description" content="Evidence-rated herbal remedies. Find a remedy, make it or buy it.">
   <meta property="og:image" content="https://remedy-handbook.web.app/icons/Icon-512.png">
@@ -22,108 +21,124 @@
   <meta property="og:url" content="https://remedyhandbook.com">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Remedy Handbook">
-  <!-- Twitter/X card -->
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Remedy Handbook">
   <meta name="twitter:description" content="Evidence-rated herbal remedies. Find a remedy, make it or buy it.">
   <meta name="twitter:image" content="https://remedy-handbook.web.app/icons/Icon-512.png">
   <link rel="manifest" href="manifest.json">
   <style>
-    /* Force base font size before Flutter loads to prevent flash */
     html { font-size: 16px !important; }
     body { font-size: 16px !important; }
     flt-glass-pane { font-size: 16px !important; }
     html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
 
-    /* ── PWA install popup ───────────────────────────────────────────── */
+    /* ── PWA install popup ───────────────────────────────────────── */
     #pwa-overlay {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.65);
-      z-index: 999998;
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.65); z-index: 999998;
     }
     #pwa-overlay.visible { display: block; }
 
     #pwa-banner {
-      display: none;
-      position: fixed;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      z-index: 999999;
-      background: #F5F0E8;
-      border-radius: 20px;
-      padding: 32px 24px 20px;
-      width: 310px;
-      max-width: calc(100vw - 40px);
-      text-align: center;
+      display: none; position: fixed;
+      top: 50%; left: 50%; transform: translate(-50%,-50%);
+      z-index: 999999; background: #F5F0E8; border-radius: 20px;
+      padding: 32px 24px 20px; width: 310px;
+      max-width: calc(100vw - 40px); text-align: center;
       box-shadow: 0 12px 48px rgba(0,0,0,0.55);
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      box-sizing: border-box;
-      pointer-events: auto;
+      box-sizing: border-box; pointer-events: auto;
     }
     #pwa-banner.visible { display: block; }
-
     #pwa-banner-icon {
-      width: 80px;
-      height: 80px;
-      border-radius: 18px;
-      margin: 0 auto 14px;
-      display: block;
+      width: 80px; height: 80px; border-radius: 18px;
+      margin: 0 auto 14px; display: block;
       box-shadow: 0 3px 12px rgba(44,26,0,0.3);
     }
-    #pwa-banner-title {
-      font-size: 21px;
-      font-weight: 800;
-      color: #2C1A00;
-      margin-bottom: 6px;
-    }
+    #pwa-banner-title { font-size: 21px; font-weight: 800; color: #2C1A00; margin-bottom: 6px; }
     #pwa-banner-sub {
-      font-size: 14px;
-      color: #2C1A00;
-      margin-bottom: 24px;
-      line-height: 1.55;
-      min-height: 40px;
-      opacity: 0.7;
+      font-size: 14px; color: #2C1A00; margin-bottom: 24px;
+      line-height: 1.55; min-height: 40px; opacity: 0.7;
     }
     #pwa-install-btn {
-      display: block;
-      width: 100%;
-      background: #E8C840;
-      color: #2C1A00;
-      border: none;
-      padding: 16px;
-      border-radius: 12px;
-      font-size: 17px;
-      font-weight: 800;
-      cursor: pointer;
-      margin-bottom: 12px;
-      -webkit-tap-highlight-color: transparent;
+      display: block; width: 100%; background: #E8C840; color: #2C1A00;
+      border: none; padding: 16px; border-radius: 12px;
+      font-size: 17px; font-weight: 800; cursor: pointer;
+      margin-bottom: 12px; -webkit-tap-highlight-color: transparent;
       pointer-events: auto;
     }
     #pwa-install-btn:active { background: #D4B530; }
     #pwa-dismiss-btn {
-      display: block;
-      background: transparent;
-      color: #2C1A00;
-      border: none;
-      font-size: 13px;
-      cursor: pointer;
-      padding: 6px;
-      width: 100%;
-      opacity: 0.45;
-      -webkit-tap-highlight-color: transparent;
-      pointer-events: auto;
+      display: block; background: transparent; color: #2C1A00;
+      border: none; font-size: 13px; cursor: pointer;
+      padding: 6px; width: 100%; opacity: 0.45;
+      -webkit-tap-highlight-color: transparent; pointer-events: auto;
     }
+
+    /* ── PWA Diagnostic Panel (only shown at ?pwa-debug=1) ──────── */
+    #pwa-dp {
+      display: none; position: fixed;
+      left: 0; right: 0; bottom: 0;
+      z-index: 2147483647;
+      background: #0a0a0a; color: #c0c0c0;
+      font-family: 'SF Mono','Consolas','Courier New',monospace;
+      font-size: 11px; max-height: 65vh;
+      flex-direction: column;
+      border-top: 2px solid #E8C840;
+      box-shadow: 0 -4px 20px rgba(0,0,0,0.7);
+    }
+    #pwa-dp.on { display: flex; }
+
+    /* Header */
+    #pwa-dp-hdr {
+      display: flex; align-items: center;
+      justify-content: space-between;
+      padding: 6px 10px; background: #161616;
+      border-bottom: 1px solid #252525; flex-shrink: 0;
+    }
+    #pwa-dp-title { color: #E8C840; font-weight: bold; font-size: 12px; }
+    #pwa-dp-ver   { color: #555; font-size: 10px; margin-left: 6px; }
+    #pwa-dp-btns  { display: flex; gap: 5px; flex-wrap: wrap; }
+    .dp-btn {
+      background: #222; color: #bbb;
+      border: 1px solid #333; border-radius: 4px;
+      padding: 4px 8px; font-size: 11px; cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .dp-btn:active { background: #333; }
+    .dp-btn.hi { background: #2a2200; color: #E8C840; border-color: #c8a800; }
+
+    /* Scrollable body */
+    #pwa-dp-body { overflow-y: auto; flex: 1; padding: 8px 10px 12px; }
+
+    /* Sections */
+    .dp-sec { margin-bottom: 10px; }
+    .dp-sec-hd {
+      color: #E8C840; font-size: 10px; font-weight: bold;
+      text-transform: uppercase; letter-spacing: 0.6px;
+      margin-bottom: 4px; padding-bottom: 3px;
+      border-bottom: 1px solid #252525;
+    }
+    .dp-row { display: flex; padding: 2px 0; gap: 6px; line-height: 1.45; }
+    .dp-lbl { color: #666; min-width: 160px; flex-shrink: 0; font-size: 10.5px; }
+    .dp-val { color: #c0c0c0; word-break: break-all; }
+    .ok   { color: #4ade80; }
+    .fail { color: #f87171; }
+    .wait { color: #555; font-style: italic; }
+    .info { color: #60a5fa; }
+
+    /* Log entries */
+    .dp-log { padding: 1px 0; border-bottom: 1px solid #161616;
+              color: #888; word-break: break-all; line-height: 1.4; }
+    .dp-log.e { color: #f87171; }
+    .dp-log.w { color: #fbbf24; }
+    .dp-log.i { color: #60a5fa; }
+    .dp-t { color: #3a3a3a; font-size: 10px; margin-right: 4px; }
   </style>
 </head>
 <body>
 
-  <!-- Semi-transparent overlay behind the popup -->
   <div id="pwa-overlay"></div>
-
-  <!-- PWA install popup — centered modal, no Flutter dependency -->
   <div id="pwa-banner" role="dialog" aria-modal="true" aria-label="Install Remedy Handbook">
     <img id="pwa-banner-icon" src="icons/Icon-192.png" alt="Remedy Handbook icon">
     <div id="pwa-banner-title">Remedy Handbook</div>
@@ -132,97 +147,96 @@
     <button id="pwa-dismiss-btn">Not now</button>
   </div>
 
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       EARLY DEBUG CAPTURE — runs synchronously before Flutter bootstrap.
+       Establishes the _pwaDbg namespace and captures:
+         • JS errors / unhandled promise rejections
+         • beforeinstallprompt (observation only — no preventDefault here;
+           the main PWA handler below is the sole installation handler)
+       ═════════════════════════════════════════════════════════════════════ -->
+  <script>
+  (function() {
+    var active = new URLSearchParams(location.search).get('pwa-debug') === '1';
+    // Expose namespace whether or not panel is active, so main handler hooks are safe
+    window._pwaDbg = {
+      BUILD:    '2026-12-03.2',
+      active:   active,
+      errors:   [],
+      log:      [],
+      // Installation state — set by main handler hooks
+      bip_fired:   false, bip_time: null, bip_platforms: null,
+      btn_clicked: false, btn_time: null,
+      ua_active:   null, ua_has_been: null,
+      event_at_click: null,
+      prompt_called:  false, prompt_time: null,
+      outcome: null, uc_time: null,
+      appinstalled_fired: false, appinstalled_time: null,
+      install_error: null,
+      // Filled by late setup
+      manifest: null, sw: null,
+      refresh: function() {}   // replaced by late script
+    };
+
+    if (!active) return;
+
+    // JS error capture
+    window.addEventListener('error', function(e) {
+      window._pwaDbg.errors.push({
+        time: new Date().toISOString(),
+        msg:  (e.message || 'Unknown error') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')
+      });
+      window._pwaDbg.refresh();
+    });
+    window.addEventListener('unhandledrejection', function(e) {
+      window._pwaDbg.errors.push({
+        time: new Date().toISOString(),
+        msg:  'Unhandled rejection: ' + String(e.reason || '')
+      });
+      window._pwaDbg.refresh();
+    });
+
+    // Early beforeinstallprompt observation.
+    // DIAGNOSTIC ONLY — does NOT call event.preventDefault().
+    // The main PWA handler (bottom of body) is the sole installation handler.
+    window.addEventListener('beforeinstallprompt', function(e) {
+      var d = window._pwaDbg;
+      d.bip_fired    = true;
+      d.bip_time     = new Date().toISOString();
+      d.bip_platforms = Array.isArray(e.platforms) ? e.platforms : [];
+      d.refresh();
+    });
+
+    // Early appinstalled observation
+    window.addEventListener('appinstalled', function() {
+      var d = window._pwaDbg;
+      d.appinstalled_fired = true;
+      d.appinstalled_time  = new Date().toISOString();
+      d.refresh();
+    });
+  })();
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 
-  <!-- ── PWA Debug Panel (active only when ?pwa-debug=1 in URL) ───────────── -->
-  <style id="pwa-debug-style">
-    #pwa-debug-panel {
-      display: none;
-      position: fixed;
-      left: 0; right: 0; bottom: 0;
-      z-index: 2147483647;
-      background: rgba(0,0,0,0.92);
-      color: #e0e0e0;
-      font-family: monospace;
-      font-size: 12px;
-      max-height: 55vh;
-      flex-direction: column;
-      border-top: 2px solid #E8C840;
-    }
-    #pwa-debug-panel.active { display: flex; }
-    #pwa-debug-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 6px 10px;
-      background: #1a1a1a;
-      border-bottom: 1px solid #333;
-      flex-shrink: 0;
-    }
-    #pwa-debug-header span {
-      color: #E8C840;
-      font-weight: bold;
-      font-size: 13px;
-    }
-    #pwa-debug-buttons { display: flex; gap: 6px; }
-    .pwa-dbg-btn {
-      background: #333;
-      color: #fff;
-      border: none;
-      border-radius: 4px;
-      padding: 4px 8px;
-      font-size: 11px;
-      cursor: pointer;
-    }
-    .pwa-dbg-btn:active { background: #555; }
-    #pwa-debug-logs {
-      overflow-y: auto;
-      flex: 1;
-      padding: 6px 10px;
-    }
-    .pwa-log-entry {
-      padding: 2px 0;
-      border-bottom: 1px solid #222;
-      word-break: break-all;
-      line-height: 1.4;
-    }
-    .pwa-log-entry.log  { color: #d0d0d0; }
-    .pwa-log-entry.info { color: #7ec8e3; }
-    .pwa-log-entry.warn { color: #ffa500; }
-    .pwa-log-entry.error { color: #ff6b6b; }
-    .pwa-log-time { color: #666; margin-right: 5px; font-size: 10px; }
-    #pwa-debug-state {
-      padding: 6px 10px;
-      background: #111;
-      border-top: 1px solid #333;
-      color: #aaa;
-      font-size: 11px;
-      flex-shrink: 0;
-    }
-  </style>
-
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       MAIN PWA HANDLER — Reference implementation (spec §2).
+       Single shared handler for all platforms. Always calls preventDefault.
+       No duplicate beforeinstallprompt listeners; hooks into _pwaDbg only.
+       ═════════════════════════════════════════════════════════════════════ -->
   <script>
-    // ── PWA Install — Reference Implementation ────────────────────────────────
-    // Single shared handler for all platforms (spec §2).
-    // Always calls event.preventDefault(). No platform-specific branches.
     var _overlay    = document.getElementById('pwa-overlay');
     var _banner     = document.getElementById('pwa-banner');
     var _subEl      = document.getElementById('pwa-banner-sub');
     var _installBtn = document.getElementById('pwa-install-btn');
     var _dismissBtn = document.getElementById('pwa-dismiss-btn');
-
-    var _dismissed = false;
+    var _dismissed  = false;
 
     function _isStandalone() {
       return window.matchMedia('(display-mode: standalone)').matches ||
              window.navigator.standalone === true;
     }
-    function _isIOS() {
-      return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
-    }
-    function _isAndroid() {
-      return /android/i.test(navigator.userAgent);
-    }
+    function _isIOS()     { return /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream; }
+    function _isAndroid() { return /android/i.test(navigator.userAgent); }
 
     function _showBanner() {
       if (_dismissed || _isStandalone()) return;
@@ -234,21 +248,26 @@
       _banner.classList.remove('visible');
     }
 
-    // ── Reference implementation ───────────────────────────────────────────────
+    // ── Reference implementation ──────────────────────────────────────────
     var deferredInstallPrompt = null;
 
     window.addEventListener('beforeinstallprompt', function(event) {
-      event.preventDefault();  // Always, all platforms — never skip on Android
+      event.preventDefault();              // Always — all platforms
       deferredInstallPrompt = event;
+
+      // _pwaDbg hook (early script already set bip_fired; main handler confirms)
+      var d = window._pwaDbg;
+      d.bip_fired    = true;
+      d.bip_platforms = Array.isArray(event.platforms) ? event.platforms : [];
+      d.refresh();
+
       console.log('[PWA] beforeinstallprompt captured', {
-        platforms: event.platforms,
-        timestamp: new Date().toISOString()
+        platforms:  event.platforms,
+        timestamp:  new Date().toISOString()
       });
       window.dispatchEvent(new Event('pwa-install-ready'));
-      // Show install popup
       _subEl.textContent = 'Install the app on your device';
       _showBanner();
-      // Also dispatch for Flutter integration
       document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
     });
 
@@ -258,21 +277,47 @@
 
     window.pwaPromptInstall = async function() {
       var event = deferredInstallPrompt;
+      var d = window._pwaDbg;
+
+      // Record button click state
+      d.btn_clicked    = true;
+      d.btn_time       = new Date().toISOString();
+      d.ua_active      = navigator.userActivation ? navigator.userActivation.isActive      : null;
+      d.ua_has_been    = navigator.userActivation ? navigator.userActivation.hasBeenActive : null;
+      d.event_at_click = event !== null;
+      d.refresh();
+
       console.log('[PWA] Install clicked', {
         eventAvailable: event !== null,
         userActivation: navigator.userActivation && navigator.userActivation.isActive
       });
+
       if (!event) {
+        d.outcome = 'unavailable';
+        d.refresh();
         console.error('[PWA] Installation event unavailable');
         return 'unavailable';
       }
+
       deferredInstallPrompt = null;
       try {
+        d.prompt_called = true;
+        d.prompt_time   = new Date().toISOString();
+        d.refresh();
+
         await event.prompt();
         var choice = await event.userChoice;
+
+        d.outcome = choice.outcome;
+        d.uc_time = new Date().toISOString();
+        d.refresh();
+
         console.log('[PWA] Native installation result', choice);
         return choice.outcome;
       } catch (error) {
+        d.install_error = String(error);
+        d.outcome = 'error';
+        d.refresh();
         console.error('[PWA] Native installation error', error);
         return 'error';
       }
@@ -283,9 +328,10 @@
       _hideBanner();
       console.log('[PWA] Browser reported app installed');
       document.dispatchEvent(new CustomEvent('pwaInstallDone'));
+      // _pwaDbg.appinstalled_fired already set by early listener
     });
 
-    // ── Legacy alias kept for Flutter compatibility ────────────────────────────
+    // Legacy alias — Flutter calls this via dart:js
     window.pwaInstall = async function() {
       var outcome = await window.pwaPromptInstall();
       if (outcome === 'accepted') {
@@ -295,33 +341,30 @@
       return outcome;
     };
 
-    // Called by Flutter after its DOM listeners are attached
+    // Called by Flutter after its DOM listeners attach
     window.pwaFlutterReady = function() {
       if (deferredInstallPrompt !== null) {
         document.dispatchEvent(new CustomEvent('pwaInstallAvailable'));
       }
     };
 
-    // ── Install button click handler ───────────────────────────────────────────
+    // ── Install button click handler ──────────────────────────────────────
     _installBtn.addEventListener('click', async function() {
       var outcome = await window.pwaPromptInstall();
       if (outcome === 'accepted') {
         _hideBanner();
         document.dispatchEvent(new CustomEvent('pwaInstallDone'));
       } else if (outcome === 'unavailable') {
-        // No install event available — show platform-specific fallback
         if (_isIOS()) {
-          _subEl.innerHTML = 'Tap the <strong>Share ↑</strong> button at the bottom of Safari, then tap <strong>”Add to Home Screen”</strong>.';
+          _subEl.innerHTML = 'Tap the <strong>Share ↑</strong> button, then <strong>"Add to Home Screen"</strong>.';
         } else if (_isAndroid()) {
-          _subEl.innerHTML = 'Tap the <strong>⋮ menu</strong> at the top right of Chrome, then tap <strong>”Add to Home screen”</strong>.';
+          _subEl.innerHTML = 'Tap the <strong>⋮ menu</strong> in Chrome, then <strong>"Add to Home screen"</strong>.';
         } else {
-          _subEl.innerHTML = 'Click the <strong>⊞ install icon</strong> in the address bar, then click <strong>Install</strong>.';
+          _subEl.innerHTML = 'Click the <strong>⊞ install icon</strong> in the address bar, then <strong>Install</strong>.';
         }
         _installBtn.textContent = 'OK';
         _installBtn.onclick = function() { _dismissed = true; _hideBanner(); };
       }
-      // On 'dismissed' or 'error': keep banner open — Chrome will re-fire
-      // beforeinstallprompt and re-enable the Install button automatically.
     });
 
     _dismissBtn.addEventListener('click', function() {
@@ -329,7 +372,7 @@
       _hideBanner();
     });
 
-    // ── Show banner 2 s after load (not in standalone mode) ───────────────────
+    // ── Show banner 2 s after load ────────────────────────────────────────
     window.addEventListener('load', function() {
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/sw.js').then(function(reg) {
@@ -338,7 +381,6 @@
           console.warn('[PWA] Service worker registration failed:', err);
         });
       }
-
       setTimeout(function() {
         if (_isStandalone()) {
           console.log('[PWA] Running as installed app — banner suppressed');
@@ -346,147 +388,429 @@
         }
         _showBanner();
         console.log('[PWA] Banner shown', {
-          standalone: _isStandalone(),
+          standalone:      _isStandalone(),
           promptAvailable: deferredInstallPrompt !== null,
-          platform: _isAndroid() ? 'android' : _isIOS() ? 'ios' : 'desktop'
+          platform:        _isAndroid() ? 'android' : _isIOS() ? 'ios' : 'desktop'
         });
       }, 2000);
     });
   </script>
 
-  <!-- Debug panel DOM — only shown when ?pwa-debug=1 -->
-  <div id="pwa-debug-panel">
-    <div id="pwa-debug-header">
-      <span>⚙ PWA Debug</span>
-      <div id="pwa-debug-buttons">
-        <button class="pwa-dbg-btn" id="pwa-dbg-state-btn">State</button>
-        <button class="pwa-dbg-btn" id="pwa-dbg-copy-btn">Copy</button>
-        <button class="pwa-dbg-btn" id="pwa-dbg-clear-btn">Clear</button>
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       DIAGNOSTIC PANEL DOM — hidden; activated only at ?pwa-debug=1
+       ═════════════════════════════════════════════════════════════════════ -->
+  <div id="pwa-dp">
+    <div id="pwa-dp-hdr">
+      <div>
+        <span id="pwa-dp-title">PWA DIAGNOSTIC</span>
+        <span id="pwa-dp-ver"></span>
+      </div>
+      <div id="pwa-dp-btns">
+        <button class="dp-btn hi" id="dp-test-btn">Test Install</button>
+        <button class="dp-btn"    id="dp-copy-btn">Copy Report</button>
+        <button class="dp-btn"    id="dp-clear-btn">Clear Log</button>
       </div>
     </div>
-    <div id="pwa-debug-logs"></div>
-    <div id="pwa-debug-state">Waiting for events…</div>
-  </div>
+    <div id="pwa-dp-body">
 
+      <!-- ENVIRONMENT -->
+      <div class="dp-sec">
+        <div class="dp-sec-hd">Environment</div>
+        <div class="dp-row"><span class="dp-lbl">Build</span>        <span class="dp-val" id="di-build">…</span></div>
+        <div class="dp-row"><span class="dp-lbl">Platform / OS</span><span class="dp-val" id="di-platform">…</span></div>
+        <div class="dp-row"><span class="dp-lbl">Chrome version</span><span class="dp-val" id="di-chrome">…</span></div>
+        <div class="dp-row"><span class="dp-lbl">Standalone mode</span><span class="dp-val" id="di-standalone">…</span></div>
+      </div>
+
+      <!-- MANIFEST -->
+      <div class="dp-sec">
+        <div class="dp-sec-hd">Manifest</div>
+        <div class="dp-row"><span class="dp-lbl">Fetched</span>              <span class="dp-val" id="di-mf-fetch">checking…</span></div>
+        <div class="dp-row"><span class="dp-lbl">name / display</span>       <span class="dp-val" id="di-mf-name">…</span></div>
+        <div class="dp-row"><span class="dp-lbl">prefer_related_apps</span>  <span class="dp-val" id="di-mf-pra">…</span></div>
+        <div class="dp-row"><span class="dp-lbl">Icon 192px reachable</span> <span class="dp-val" id="di-mf-192">checking…</span></div>
+        <div class="dp-row"><span class="dp-lbl">Icon 512px reachable</span> <span class="dp-val" id="di-mf-512">checking…</span></div>
+      </div>
+
+      <!-- SERVICE WORKER -->
+      <div class="dp-sec">
+        <div class="dp-sec-hd">Service Worker</div>
+        <div class="dp-row"><span class="dp-lbl">Supported</span>   <span class="dp-val" id="di-sw-sup">…</span></div>
+        <div class="dp-row"><span class="dp-lbl">Registered</span>  <span class="dp-val" id="di-sw-reg">checking…</span></div>
+        <div class="dp-row"><span class="dp-lbl">State</span>       <span class="dp-val" id="di-sw-state">…</span></div>
+        <div class="dp-row"><span class="dp-lbl">Scope</span>       <span class="dp-val" id="di-sw-scope">…</span></div>
+      </div>
+
+      <!-- INSTALLATION EVENTS -->
+      <div class="dp-sec">
+        <div class="dp-sec-hd">Installation Events</div>
+        <div class="dp-row"><span class="dp-lbl">beforeinstallprompt fired</span> <span class="dp-val wait" id="di-bip">⏳ waiting</span></div>
+        <div class="dp-row"><span class="dp-lbl">event.platforms</span>           <span class="dp-val" id="di-plat">—</span></div>
+        <div class="dp-row"><span class="dp-lbl">deferredEvent available</span>   <span class="dp-val wait" id="di-def">⏳ waiting</span></div>
+        <div class="dp-row"><span class="dp-lbl">Install button clicked</span>    <span class="dp-val" id="di-click">—</span></div>
+        <div class="dp-row"><span class="dp-lbl">userActivation.isActive</span>   <span class="dp-val" id="di-ua">—</span></div>
+        <div class="dp-row"><span class="dp-lbl">event.prompt() called</span>    <span class="dp-val" id="di-prompt">—</span></div>
+        <div class="dp-row"><span class="dp-lbl">event.userChoice result</span>  <span class="dp-val" id="di-uc">—</span></div>
+        <div class="dp-row"><span class="dp-lbl">appinstalled fired</span>        <span class="dp-val wait" id="di-ainst">⏳ waiting</span></div>
+      </div>
+
+      <!-- JS ERRORS -->
+      <div class="dp-sec">
+        <div class="dp-sec-hd" id="di-err-hd">JS Errors (0)</div>
+        <div id="di-errs" style="color:#555;font-size:10.5px">None</div>
+      </div>
+
+      <!-- EVENT LOG -->
+      <div class="dp-sec">
+        <div class="dp-sec-hd">Event Log</div>
+        <div id="di-log"></div>
+      </div>
+
+    </div><!-- /pwa-dp-body -->
+  </div><!-- /pwa-dp -->
+
+  <!-- ═══════════════════════════════════════════════════════════════════════
+       LATE DEBUG SETUP — full panel logic, runs after main PWA handler
+       ═════════════════════════════════════════════════════════════════════ -->
   <script>
   (function() {
-    // Only activate when ?pwa-debug=1
-    if (new URLSearchParams(location.search).get('pwa-debug') !== '1') return;
+    if (!window._pwaDbg || !window._pwaDbg.active) return;
 
-    var panel   = document.getElementById('pwa-debug-panel');
-    var logEl   = document.getElementById('pwa-debug-logs');
-    var stateEl = document.getElementById('pwa-debug-state');
-    var allLogs = [];
+    var d = window._pwaDbg;
+    var panel = document.getElementById('pwa-dp');
+    panel.classList.add('on');
 
-    panel.classList.add('active');
-
-    function ts() {
-      var d = new Date();
-      return d.toTimeString().slice(0,8) + '.' + String(d.getMilliseconds()).padStart(3,'0');
+    // ── Helpers ─────────────────────────────────────────────────────────────
+    function esc(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     }
+    function ts() {
+      var t = new Date();
+      return t.toTimeString().slice(0,8) + '.' + String(t.getMilliseconds()).padStart(3,'0');
+    }
+    function set(id, html, cls) {
+      var el = document.getElementById(id);
+      if (!el) return;
+      el.innerHTML = html;
+      if (cls !== undefined) {
+        el.className = 'dp-val ' + (cls || '');
+      }
+    }
+    function ok(text)   { return '<span class="ok">✓ ' + esc(text) + '</span>'; }
+    function fail(text) { return '<span class="fail">✗ ' + esc(text) + '</span>'; }
+    function wait(text) { return '<span class="wait">⏳ ' + esc(text) + '</span>'; }
+    function info(text) { return '<span class="info">' + esc(text) + '</span>'; }
 
-    function appendLog(type, msg) {
-      var text = typeof msg === 'string' ? msg
-                 : (function(){ try { return JSON.stringify(msg, null, 1); } catch(e) { return String(msg); } })();
-      allLogs.push('[' + ts() + '] ' + text);
+    // ── Log ─────────────────────────────────────────────────────────────────
+    var logEl   = document.getElementById('di-log');
+    var logBuf  = [];
+
+    function addLog(msg, type) {
+      var t = ts();
+      logBuf.push('[' + t + '] ' + msg);
       var row = document.createElement('div');
-      row.className = 'pwa-log-entry ' + type;
-      row.innerHTML = '<span class="pwa-log-time">' + ts() + '</span>' + escHtml(text);
+      row.className = 'dp-log ' + (type || '');
+      row.innerHTML = '<span class="dp-t">' + t + '</span>' + esc(msg);
       logEl.appendChild(row);
       logEl.scrollTop = logEl.scrollHeight;
+      document.getElementById('pwa-dp-body').scrollTop = 9999;
     }
 
-    function escHtml(s) {
-      return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    }
-
-    // Patch console methods to capture [PWA] entries
+    // Intercept console for [PWA] / [SW] lines
     var origLog   = console.log.bind(console);
     var origWarn  = console.warn.bind(console);
     var origError = console.error.bind(console);
 
-    function patch(orig, type) {
+    function patchConsole(orig, type) {
       return function() {
         orig.apply(console, arguments);
-        var parts = Array.prototype.map.call(arguments, function(a) {
-          if (typeof a === 'object' && a !== null) {
-            try { return JSON.stringify(a); } catch(e) { return String(a); }
-          }
+        var msg = Array.prototype.map.call(arguments, function(a) {
+          if (a === null || a === undefined) return String(a);
+          if (typeof a === 'object') { try { return JSON.stringify(a); } catch(e) { return String(a); } }
           return String(a);
-        });
-        var msg = parts.join(' ');
-        if (msg.indexOf('[PWA]') !== -1 || msg.indexOf('[SW]') !== -1) {
-          appendLog(type, msg);
-          updateState();
+        }).join(' ');
+        if (msg.indexOf('[PWA]') >= 0 || msg.indexOf('[SW]') >= 0) {
+          addLog(msg, type === 'error' ? 'e' : type === 'warn' ? 'w' : '');
+          refresh();
         }
       };
     }
+    console.log   = patchConsole(origLog,   'log');
+    console.warn  = patchConsole(origWarn,  'warn');
+    console.error = patchConsole(origError, 'error');
 
-    console.log   = patch(origLog,   'log');
-    console.warn  = patch(origWarn,  'warn');
-    console.error = patch(origError, 'error');
+    // ── Refresh — redraws the structured checklist ──────────────────────────
+    function refresh() {
+      // Build version
+      document.getElementById('pwa-dp-ver').textContent = 'v' + d.BUILD;
+      set('di-build', info(d.BUILD));
 
-    // Also capture pwa-install-ready and appinstalled events
-    window.addEventListener('pwa-install-ready', function() {
-      appendLog('info', '[PWA-EVENT] pwa-install-ready fired');
-      updateState();
-    });
-    window.addEventListener('appinstalled', function() {
-      appendLog('info', '[PWA-EVENT] appinstalled fired');
-      updateState();
-    });
-    document.addEventListener('pwaInstallAvailable', function() {
-      appendLog('info', '[PWA-EVENT] pwaInstallAvailable (Flutter event)');
-      updateState();
-    });
-    document.addEventListener('pwaInstallDone', function() {
-      appendLog('info', '[PWA-EVENT] pwaInstallDone (Flutter event)');
-      updateState();
-    });
-
-    function updateState() {
+      // Environment
       var ua = navigator.userAgent;
-      var android = /android/i.test(ua);
-      var ios = /iphone|ipad|ipod/i.test(ua);
+      var android = ua.match(/Android (\d+(?:\.\d+)*)/);
+      var chrome  = ua.match(/Chrome\/(\d+(?:\.\d+)*)/);
+      var ios     = /iphone|ipad|ipod/i.test(ua);
+      set('di-platform',
+        android ? info('Android ' + android[1]) :
+        ios     ? info('iOS') :
+        info('Desktop / other'));
+      set('di-chrome', chrome ? info('Chrome ' + chrome[1]) : info('Not Chrome / unknown'));
       var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-      var canInstall = typeof window.pwaCanInstall === 'function' ? window.pwaCanInstall() : '(fn not ready)';
-      stateEl.textContent =
-        'platform:' + (android ? 'android' : ios ? 'ios' : 'desktop') +
-        ' | standalone:' + standalone +
-        ' | pwaCanInstall:' + canInstall +
-        ' | SW:' + ('serviceWorker' in navigator);
+      set('di-standalone', standalone ? fail('YES — running as PWA') : ok('No (browser mode — good)'));
+
+      // Manifest
+      if (d.manifest) {
+        var m = d.manifest;
+        if (m.error) {
+          set('di-mf-fetch', fail('Failed: ' + m.error));
+        } else {
+          set('di-mf-fetch', ok('OK'));
+          set('di-mf-name', info((m.name || '?') + ' / ' + (m.display || '?')));
+          set('di-mf-pra',
+            m.prefer_related === false ? ok('false (correct)') :
+            m.prefer_related === true  ? fail('true — BLOCKS install') :
+            info(String(m.prefer_related)));
+          set('di-mf-192', m.icon192 === true ? ok('Reachable') : m.icon192 === false ? fail('Not reachable') : wait('checking'));
+          set('di-mf-512', m.icon512 === true ? ok('Reachable') : m.icon512 === false ? fail('Not reachable') : wait('checking'));
+        }
+      }
+
+      // Service Worker
+      var swSup = 'serviceWorker' in navigator;
+      set('di-sw-sup', swSup ? ok('Yes') : fail('Not supported'));
+      if (d.sw) {
+        var sw = d.sw;
+        if (!sw.registered) {
+          set('di-sw-reg',   fail('Not registered' + (sw.error ? ': ' + sw.error : '')));
+          set('di-sw-state', '—');
+          set('di-sw-scope', '—');
+        } else {
+          set('di-sw-reg',   ok('Registered'));
+          set('di-sw-state', sw.state === 'activated' ? ok(sw.state) : info(sw.state || '?'));
+          set('di-sw-scope', info(sw.scope || '?'));
+        }
+      }
+
+      // Installation events
+      set('di-bip',  d.bip_fired ? ok('YES — fired at ' + (d.bip_time || '').slice(11,19)) : wait('waiting'));
+      set('di-plat', d.bip_fired ? info(JSON.stringify(d.bip_platforms)) : '—');
+      var canNow = typeof window.pwaCanInstall === 'function' && window.pwaCanInstall();
+      set('di-def',  d.bip_fired ? (canNow ? ok('YES — event stored') : info('Event consumed (prompt shown)')) : wait('waiting'));
+
+      if (d.btn_clicked) {
+        set('di-click',  ok('YES at ' + (d.btn_time || '').slice(11,19)));
+        set('di-ua',
+          d.ua_active === true  ? ok('true') :
+          d.ua_active === false ? fail('false — user gesture missing') :
+          info('N/A (API not supported)'));
+        set('di-prompt', d.prompt_called ? ok('YES at ' + (d.prompt_time || '').slice(11,19))
+                                         : (d.event_at_click === false ? fail('NO — event was null') : wait('pending')));
+        if (d.outcome !== null) {
+          var oc = d.outcome;
+          set('di-uc',
+            oc === 'accepted'    ? ok('accepted — user said YES') :
+            oc === 'dismissed'   ? fail('dismissed — user said no') :
+            oc === 'unavailable' ? fail('unavailable — no event') :
+            oc === 'error'       ? fail('error: ' + (d.install_error || '')) :
+            info(oc));
+        } else {
+          set('di-uc', wait('pending'));
+        }
+      }
+
+      set('di-ainst', d.appinstalled_fired ? ok('YES at ' + (d.appinstalled_time || '').slice(11,19)) : wait('waiting'));
+
+      // JS errors
+      var errEl = document.getElementById('di-errs');
+      var errHd = document.getElementById('di-err-hd');
+      errHd.textContent = 'JS Errors (' + d.errors.length + ')';
+      if (d.errors.length === 0) {
+        errEl.innerHTML = '<span style="color:#555">None</span>';
+      } else {
+        errEl.innerHTML = d.errors.map(function(e) {
+          return '<div class="dp-log e"><span class="dp-t">' + esc(e.time.slice(11,19)) + '</span>' + esc(e.msg) + '</div>';
+        }).join('');
+      }
     }
 
-    document.getElementById('pwa-dbg-state-btn').onclick = function() {
-      updateState();
-      var ua = navigator.userAgent;
-      appendLog('info', '[STATE] UA: ' + ua.slice(0, 120));
-      appendLog('info', '[STATE] pwaCanInstall=' + (typeof window.pwaCanInstall === 'function' ? window.pwaCanInstall() : 'N/A') +
-        ' standalone=' + (window.matchMedia('(display-mode: standalone)').matches) +
-        ' userActivation=' + (navigator.userActivation ? JSON.stringify({isActive: navigator.userActivation.isActive, hasBeenActive: navigator.userActivation.hasBeenActive}) : 'N/A'));
-    };
+    // Wire refresh into namespace so early script and main handler can call it
+    d.refresh = refresh;
 
-    document.getElementById('pwa-dbg-copy-btn').onclick = function() {
-      var text = allLogs.join('\n');
+    // ── Async checks ────────────────────────────────────────────────────────
+
+    // Manifest validation
+    (async function() {
+      try {
+        var r = await fetch('/manifest.json?' + Date.now());
+        var json = await r.json();
+        d.manifest = {
+          name:    json.name,
+          display: json.display,
+          prefer_related: json.prefer_related_applications,
+        };
+        refresh();
+
+        // Icon reachability
+        var icons192 = (json.icons || []).filter(function(i) { return i.sizes === '192x192'; });
+        var icons512 = (json.icons || []).filter(function(i) { return i.sizes === '512x512'; });
+
+        async function probe(src) {
+          try {
+            var resp = await fetch((src.startsWith('/') ? src : '/' + src) + '?' + Date.now(), { method: 'HEAD' });
+            return resp.ok;
+          } catch(e) { return false; }
+        }
+
+        if (icons192.length) {
+          d.manifest.icon192 = await probe(icons192[0].src);
+          refresh();
+        } else {
+          d.manifest.icon192 = false;
+          refresh();
+        }
+        if (icons512.length) {
+          d.manifest.icon512 = await probe(icons512[0].src);
+          refresh();
+        } else {
+          d.manifest.icon512 = false;
+          refresh();
+        }
+      } catch(e) {
+        d.manifest = { error: String(e) };
+        refresh();
+      }
+    })();
+
+    // Service worker check
+    (async function() {
+      if (!('serviceWorker' in navigator)) {
+        d.sw = { registered: false, error: 'API not available' };
+        refresh();
+        return;
+      }
+      try {
+        var reg = await navigator.serviceWorker.getRegistration('/');
+        if (!reg) {
+          d.sw = { registered: false };
+        } else {
+          var w = reg.active || reg.installing || reg.waiting;
+          d.sw = {
+            registered: true,
+            scope: reg.scope,
+            state: w ? w.state : 'none'
+          };
+        }
+      } catch(e) {
+        d.sw = { registered: false, error: String(e) };
+      }
+      refresh();
+    })();
+
+    // ── Buttons ──────────────────────────────────────────────────────────────
+
+    // Test Install — calls pwaPromptInstall() directly, independent of popup button
+    document.getElementById('dp-test-btn').addEventListener('click', async function() {
+      addLog('[TEST] Test Native Install clicked', 'i');
+      if (typeof window.pwaPromptInstall !== 'function') {
+        addLog('[TEST] pwaPromptInstall not defined — main script not loaded?', 'e');
+        return;
+      }
+      var outcome = await window.pwaPromptInstall();
+      addLog('[TEST] Outcome: ' + outcome, outcome === 'accepted' ? 'i' : 'w');
+      if (outcome === 'accepted') {
+        document.dispatchEvent(new CustomEvent('pwaInstallDone'));
+      }
+    });
+
+    // Copy Report
+    document.getElementById('dp-copy-btn').addEventListener('click', function() {
+      var ua   = navigator.userAgent;
+      var andr = ua.match(/Android (\d+(?:\.\d+)*)/);
+      var chr  = ua.match(/Chrome\/(\d+(?:\.\d+)*)/);
+      var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+      var now  = new Date().toISOString();
+      var canNow = typeof window.pwaCanInstall === 'function' ? window.pwaCanInstall() : 'N/A';
+
+      var lines = [
+        '=== REMEDY HANDBOOK PWA DIAGNOSTIC REPORT ===',
+        'Copied: ' + now,
+        '',
+        '--- ENVIRONMENT ---',
+        'Build:       ' + d.BUILD,
+        'Platform:    ' + (andr ? 'Android ' + andr[1] : navigator.platform),
+        'Chrome:      ' + (chr  ? chr[1] : 'unknown'),
+        'Standalone:  ' + standalone,
+        'UA:          ' + ua,
+        '',
+        '--- MANIFEST ---',
+        d.manifest ? JSON.stringify(d.manifest, null, 2) : 'not checked',
+        '',
+        '--- SERVICE WORKER ---',
+        d.sw ? JSON.stringify(d.sw, null, 2) : 'not checked',
+        '',
+        '--- INSTALLATION EVENTS ---',
+        'beforeinstallprompt fired: ' + d.bip_fired,
+        'bip_time:                  ' + (d.bip_time  || 'N/A'),
+        'bip_platforms:             ' + JSON.stringify(d.bip_platforms),
+        'pwaCanInstall() now:       ' + canNow,
+        'Install btn clicked:       ' + d.btn_clicked,
+        'btn_time:                  ' + (d.btn_time  || 'N/A'),
+        'userActivation.isActive:   ' + d.ua_active,
+        'userActivation.hasBeenActive: ' + d.ua_has_been,
+        'event at click:            ' + d.event_at_click,
+        'event.prompt() called:     ' + d.prompt_called,
+        'prompt_time:               ' + (d.prompt_time || 'N/A'),
+        'event.userChoice outcome:  ' + (d.outcome || 'N/A'),
+        'userChoice time:           ' + (d.uc_time  || 'N/A'),
+        'install_error:             ' + (d.install_error || 'none'),
+        'appinstalled fired:        ' + d.appinstalled_fired,
+        'appinstalled time:         ' + (d.appinstalled_time || 'N/A'),
+        '',
+        '--- JS ERRORS (' + d.errors.length + ') ---',
+        d.errors.length ? d.errors.map(function(e) { return e.time + ' ' + e.msg; }).join('\n') : 'None',
+        '',
+        '--- EVENT LOG ---',
+        logBuf.join('\n')
+      ];
+
+      var text = lines.join('\n');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function() {
-          appendLog('info', '[DEBUG] Logs copied to clipboard');
-        }).catch(function() {
-          appendLog('warn', '[DEBUG] Clipboard failed — select text manually');
+          addLog('[COPY] Report copied to clipboard — paste it into Claude', 'i');
+        }).catch(function(e) {
+          addLog('[COPY] Clipboard write failed: ' + e, 'e');
+          promptFallback(text);
         });
       } else {
-        appendLog('warn', '[DEBUG] Clipboard API not available');
+        promptFallback(text);
       }
-    };
+    });
 
-    document.getElementById('pwa-dbg-clear-btn').onclick = function() {
+    function promptFallback(text) {
+      var ta = document.createElement('textarea');
+      ta.style.cssText = 'position:fixed;bottom:70%;left:0;right:0;height:30%;z-index:2147483647;font-size:11px;background:#111;color:#ccc;padding:8px;';
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      addLog('[COPY] Clipboard unavailable — text shown above, select and copy manually', 'w');
+      setTimeout(function() { document.body.removeChild(ta); }, 20000);
+    }
+
+    // Clear log
+    document.getElementById('dp-clear-btn').addEventListener('click', function() {
       logEl.innerHTML = '';
-      allLogs = [];
-    };
+      logBuf.length = 0;
+    });
 
-    // Initial state
-    setTimeout(updateState, 500);
-    appendLog('info', '[DEBUG] PWA debug panel active — waiting for beforeinstallprompt…');
+    // ── Observe pwa-install-ready for log ────────────────────────────────────
+    window.addEventListener('pwa-install-ready', function() {
+      addLog('[EVENT] pwa-install-ready dispatched by main handler', 'i');
+    });
+
+    // ── Initial render ───────────────────────────────────────────────────────
+    addLog('[DEBUG] Diagnostic panel active — build ' + d.BUILD, 'i');
+    addLog('[DEBUG] Waiting for beforeinstallprompt…', '');
+    refresh();
   })();
   </script>
 </body>
