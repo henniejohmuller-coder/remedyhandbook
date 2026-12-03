@@ -259,14 +259,15 @@ class _LoginScreenState extends State<LoginScreen> {
           }
         }
       } else {
-        await SupabaseService.signIn(
+        final authResp = await SupabaseService.signIn(
           _emailController.text.trim(),
           _passwordController.text.trim(),
         );
         await SupabaseService.setSessionPersistence(_stayLoggedIn);
-        // Log this login
+        // Log this login — use the response user so we don't depend on
+        // currentUser being populated yet (web timing issue)
         try {
-          final uid = SupabaseService.supabase.auth.currentUser?.id;
+          final uid = authResp.user?.id;
           if (uid != null) {
             await SupabaseService.supabase.from('user_login_log').insert({
               'user_id':  uid,
