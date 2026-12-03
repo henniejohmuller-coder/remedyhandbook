@@ -82,7 +82,7 @@
       z-index: 2147483647;
       background: #0a0a0a; color: #c0c0c0;
       font-family: 'SF Mono','Consolas','Courier New',monospace;
-      font-size: 11px; max-height: 65vh;
+      font-size: 11px; max-height: 15vh;
       flex-direction: column;
       border-top: 2px solid #E8C840;
       box-shadow: 0 -4px 20px rgba(0,0,0,0.7);
@@ -159,7 +159,7 @@
     var active = new URLSearchParams(location.search).get('pwa-debug') === '1';
     // Expose namespace whether or not panel is active, so main handler hooks are safe
     window._pwaDbg = {
-      BUILD:    '2026-12-03.2',
+      BUILD:    '2026-12-03.3',
       active:   active,
       errors:   [],
       log:      [],
