@@ -319,7 +319,13 @@ class _ShopScreenState extends State<ShopScreen> {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
-                      'Filtered by health condition (${_taxSkus!.length} products)',
+                      [
+                        widget.taxCategory,
+                        widget.taxSubcategory,
+                        widget.taxIllness,
+                        widget.taxSymptom,
+                      ].where((s) => s != null && s.isNotEmpty).join(' › ')
+                      + ' (${_taxSkus!.length} products)',
                       style: const TextStyle(fontSize: 11, color: AppColors.dark, fontWeight: FontWeight.w500),
                       overflow: TextOverflow.ellipsis,
                     ),
