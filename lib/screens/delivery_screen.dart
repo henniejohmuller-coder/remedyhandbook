@@ -442,8 +442,84 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
 
                 const SizedBox(height: 20),
 
-                // ── Get quote heading ────────────────────────────────────
+                // ── Get quote heading + button ───────────────────────────
                 _sectionLabel('Get Delivery Quote'),
+                const SizedBox(height: 10),
+
+                // Button moves here — above address fields
+                if (isD2D) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      icon: _loadingQuote
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
+                          : const Icon(Icons.local_shipping_outlined, size: 18),
+                      label: Text(_loadingQuote ? 'Getting quote…' : 'Get delivery quote',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      onPressed: _loadingQuote ? null : _getD2DQuote,
+                      style: _primaryButtonStyle,
+                    ),
+                  ),
+                  if (_quoteError != null) ...[
+                    const SizedBox(height: 10),
+                    _ErrorBanner(_quoteError!),
+                  ],
+                ] else if (isCG) ...[
+                  // ── Courier Guy PUDO pickup ──────────────────────────
+                  _sectionLabel('Type'),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    _TypeChip(label: 'Locker',  value: 'locker',  group: _cgPudoType, onTap: (v) => setState(() { _cgPudoType = v; _cgPoints = []; _cgSelectedPoint = null; _selectedQuote = null; })),
+                    const SizedBox(width: 8),
+                    _TypeChip(label: 'Counter', value: 'counter', group: _cgPudoType, onTap: (v) => setState(() { _cgPudoType = v; _cgPoints = []; _cgSelectedPoint = null; _selectedQuote = null; })),
+                  ]),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      icon: _cgSearching
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
+                          : const Icon(Icons.search, size: 18),
+                      label: Text(_cgSearching ? 'Searching…' : 'Find pickup options near this address',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      onPressed: _cgSearching ? null : _searchCGPickupPoints,
+                      style: _primaryButtonStyle,
+                    ),
+                  ),
+                  if (_cgSearchError != null) ...[
+                    const SizedBox(height: 10),
+                    _ErrorBanner(_cgSearchError!),
+                  ],
+                ] else ...[
+                  // ── Bob Go pickup ────────────────────────────────────
+                  _sectionLabel('Type'),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    _TypeChip(label: 'All',     value: 'all',     group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
+                    const SizedBox(width: 8),
+                    _TypeChip(label: 'Locker',  value: 'locker',  group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
+                    const SizedBox(width: 8),
+                    _TypeChip(label: 'Counter', value: 'counter', group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
+                  ]),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      icon: _loadingQuote
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
+                          : const Icon(Icons.search, size: 18),
+                      label: Text(_loadingQuote ? 'Finding options…' : 'Find pickup options near this address',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      onPressed: _loadingQuote ? null : _getCheckoutRates,
+                      style: _primaryButtonStyle,
+                    ),
+                  ),
+                  if (_quoteError != null) ...[
+                    const SizedBox(height: 10),
+                    _ErrorBanner(_quoteError!),
+                  ],
+                ],
+
                 const SizedBox(height: 20),
 
                 // ── Address fields ───────────────────────────────────────
@@ -468,93 +544,19 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                   }),
                 ),
 
-                const SizedBox(height: 16),
-
-                // ── Method-specific content ──────────────────────────────
-                if (isD2D) ...[
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      icon: _loadingQuote
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
-                          : const Icon(Icons.local_shipping_outlined, size: 18),
-                      label: Text(_loadingQuote ? 'Getting quote…' : 'Get delivery quote',
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                      onPressed: _loadingQuote ? null : _getD2DQuote,
-                      style: _primaryButtonStyle,
-                    ),
-                  ),
-                  if (_quoteError != null) ...[
-                    const SizedBox(height: 16),
-                    _ErrorBanner(_quoteError!),
-                  ],
-                  if (_quotes.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    _sectionLabel('Delivery options'),
-                    const SizedBox(height: 10),
-                    ..._quotes.map((q) => _QuoteTile(
-                      quote: q,
-                      selected: _selectedQuote?.serviceCode == q.serviceCode,
-                      onTap: () => setState(() => _selectedQuote = q),
-                    )),
-                  ],
-                ] else if (isCG) ...[
-                  // ── Courier Guy PUDO pickup ──────────────────────────
-                  _sectionLabel('Type'),
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    _TypeChip(label: 'Locker',  value: 'locker',  group: _cgPudoType, onTap: (v) => setState(() { _cgPudoType = v; _cgPoints = []; _cgSelectedPoint = null; _selectedQuote = null; })),
-                    const SizedBox(width: 8),
-                    _TypeChip(label: 'Counter', value: 'counter', group: _cgPudoType, onTap: (v) => setState(() { _cgPudoType = v; _cgPoints = []; _cgSelectedPoint = null; _selectedQuote = null; })),
-                  ]),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      icon: _cgSearching
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
-                          : const Icon(Icons.search, size: 18),
-                      label: Text(_cgSearching ? 'Searching…' : 'Find pickup options near this address',
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                      onPressed: _cgSearching ? null : _searchCGPickupPoints,
-                      style: _primaryButtonStyle,
-                    ),
-                  ),
-                  if (_cgSearchError != null) ...[
-                    const SizedBox(height: 10),
-                    _ErrorBanner(_cgSearchError!),
-                  ],
-                  ..._buildCGPickupSection(),
-                ] else ...[
-                  // ── Bob Go pickup ────────────────────────────────────
-                  _sectionLabel('Type'),
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    _TypeChip(label: 'All',     value: 'all',     group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
-                    const SizedBox(width: 8),
-                    _TypeChip(label: 'Locker',  value: 'locker',  group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
-                    const SizedBox(width: 8),
-                    _TypeChip(label: 'Counter', value: 'counter', group: _pudoType, onTap: (v) => setState(() { _pudoType = v; _selectedQuote = null; })),
-                  ]),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      icon: _loadingQuote
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.dark))
-                          : const Icon(Icons.search, size: 18),
-                      label: Text(_loadingQuote ? 'Finding options…' : 'Find pickup options near this address',
-                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                      onPressed: _loadingQuote ? null : _getCheckoutRates,
-                      style: _primaryButtonStyle,
-                    ),
-                  ),
-                  if (_quoteError != null) ...[
-                    const SizedBox(height: 10),
-                    _ErrorBanner(_quoteError!),
-                  ],
-                  ..._buildPickupSection(),
+                // ── Results ──────────────────────────────────────────────
+                if (isD2D && _quotes.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  _sectionLabel('Delivery options'),
+                  const SizedBox(height: 10),
+                  ..._quotes.map((q) => _QuoteTile(
+                    quote: q,
+                    selected: _selectedQuote?.serviceCode == q.serviceCode,
+                    onTap: () => setState(() => _selectedQuote = q),
+                  )),
                 ],
+                if (isCG) ..._buildCGPickupSection(),
+                if (!isD2D && !isCG) ..._buildPickupSection(),
 
                 const SizedBox(height: 24),
               ]),
