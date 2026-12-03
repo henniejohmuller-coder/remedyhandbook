@@ -370,7 +370,44 @@
     _dismissBtn.addEventListener('click', function() {
       _dismissed = true;
       _hideBanner();
+      // Snooze — don't show again for 7 days after dismissal
+      try { localStorage.setItem('pwa_dismissed_at', String(Date.now())); } catch(e) {}
     });
+
+    // ── 7-day gate helpers ────────────────────────────────────────────────
+    var _SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+
+    function _shouldShowBanner() {
+      try {
+        var now = Date.now();
+
+        // Record first visit (once only)
+        var firstVisit = localStorage.getItem('pwa_first_visit');
+        if (!firstVisit) {
+          localStorage.setItem('pwa_first_visit', String(now));
+          console.log('[PWA] First visit recorded — popup will show after 7 days');
+          return false;
+        }
+
+        // Not yet 7 days since first visit
+        if (now - parseInt(firstVisit, 10) < _SEVEN_DAYS) {
+          console.log('[PWA] < 7 days since first visit — popup suppressed');
+          return false;
+        }
+
+        // Not yet 7 days since last dismissal
+        var dismissedAt = localStorage.getItem('pwa_dismissed_at');
+        if (dismissedAt && now - parseInt(dismissedAt, 10) < _SEVEN_DAYS) {
+          console.log('[PWA] < 7 days since last dismissal — popup suppressed');
+          return false;
+        }
+
+        return true;
+      } catch(e) {
+        // localStorage unavailable (private browsing etc.) — show banner
+        return true;
+      }
+    }
 
     // ── Show banner 2 s after load ────────────────────────────────────────
     window.addEventListener('load', function() {
@@ -386,6 +423,7 @@
           console.log('[PWA] Running as installed app — banner suppressed');
           return;
         }
+        if (!_shouldShowBanner()) return;
         _showBanner();
         console.log('[PWA] Banner shown', {
           standalone:      _isStandalone(),
