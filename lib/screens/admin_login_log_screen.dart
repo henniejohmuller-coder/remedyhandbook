@@ -167,7 +167,7 @@ class _AdminLoginLogScreenState extends State<AdminLoginLogScreen> {
                             trailing: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
-                                color: AppColors.surface,
+                                color: AppColors.background,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
