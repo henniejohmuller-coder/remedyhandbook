@@ -386,7 +386,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 
                 // ── Provider selector ────────────────────────────────────
-                _sectionLabel('Shipping provider'),
+                _sectionLabel('Choose shipping provider'),
                 const SizedBox(height: 10),
                 Row(children: [
                   Expanded(
@@ -415,6 +415,8 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                 const SizedBox(height: 20),
 
                 // ── Method selector ──────────────────────────────────────
+                _sectionLabel('Choose shipping method'),
+                const SizedBox(height: 10),
                 _MethodCard(
                   icon: Icons.home_outlined,
                   label: 'To my door',
