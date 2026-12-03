@@ -14,6 +14,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show FileOptions;
 import 'admin_csv_upload_screen.dart';
 import 'admin_ratings_screen.dart';
 import 'admin_user_management_screen.dart';
+import 'admin_login_log_screen.dart';
 import 'admin_review_screen.dart';
 import 'admin_shop_screen.dart';
 import 'admin_shop_report_screen.dart';
@@ -646,6 +647,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               icon: Icons.people_outline,
                               label: 'User management',
                               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminUserManagementScreen())),
+                            ),
+                            const Divider(height: 1, indent: 48),
+                            _MenuRow(
+                              icon: Icons.login_outlined,
+                              label: 'User login log',
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminLoginLogScreen())),
                             ),
                             const Divider(height: 1, indent: 48),
                             _MenuRow(

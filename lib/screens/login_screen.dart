@@ -264,6 +264,17 @@ class _LoginScreenState extends State<LoginScreen> {
           _passwordController.text.trim(),
         );
         await SupabaseService.setSessionPersistence(_stayLoggedIn);
+        // Log this login
+        try {
+          final uid = SupabaseService.supabase.auth.currentUser?.id;
+          if (uid != null) {
+            await SupabaseService.supabase.from('user_login_log').insert({
+              'user_id':  uid,
+              'email':    _emailController.text.trim(),
+              'platform': 'app',
+            });
+          }
+        } catch (_) {}
         // AuthGate listens to onAuthStateChange and will navigate automatically
       }
     } on AuthException catch (e) {
