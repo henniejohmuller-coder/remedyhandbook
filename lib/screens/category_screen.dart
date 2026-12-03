@@ -69,13 +69,20 @@ class _CategoryScreenState extends State<CategoryScreen> {
 
   List<Map<String, dynamic>> _productRowsWithProducts = [];
 
-  // ── Derived dropdown options ────────────────────────────────────────────
-  List<String> get _categories =>
-      _sorted(_activeAllRows.map((r) => r['category'].toString()).toSet());
+  // ── Derived dropdown options (bidirectional — each applies ALL other filters) ──
+  List<String> get _categories {
+    var rows = _activeAllRows;
+    if (_selSubcategory != null) rows = rows.where((r) => r['subcategory'] == _selSubcategory).toList();
+    if (_selIllness     != null) rows = rows.where((r) => r['illness']     == _selIllness).toList();
+    if (_selSymptom     != null) rows = rows.where((r) => r['symptom']     == _selSymptom).toList();
+    return _sorted(rows.map((r) => r['category'].toString()).toSet());
+  }
 
   List<String> get _subcategories {
     var rows = _activeAllRows;
-    if (_selCategory != null) rows = rows.where((r) => r['category'] == _selCategory).toList();
+    if (_selCategory != null) rows = rows.where((r) => r['category']    == _selCategory).toList();
+    if (_selIllness  != null) rows = rows.where((r) => r['illness']     == _selIllness).toList();
+    if (_selSymptom  != null) rows = rows.where((r) => r['symptom']     == _selSymptom).toList();
     return _sorted(rows.map((r) => r['subcategory'].toString()).toSet());
   }
 
@@ -83,6 +90,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
     var rows = _activeAllRows;
     if (_selCategory    != null) rows = rows.where((r) => r['category']    == _selCategory).toList();
     if (_selSubcategory != null) rows = rows.where((r) => r['subcategory'] == _selSubcategory).toList();
+    if (_selSymptom     != null) rows = rows.where((r) => r['symptom']     == _selSymptom).toList();
     return _sorted(rows.map((r) => r['illness'].toString()).toSet());
   }
 
@@ -189,24 +197,43 @@ class _CategoryScreenState extends State<CategoryScreen> {
     }).toList();
   }
 
-  // ── Count helpers ────────────────────────────────────────────────────────
+  // ── Count helpers (bidirectional — each applies ALL other selected filters) ──
   int _countForCategory(String cat) {
-    final cache = _mode == _FindMode.herbal ? _catCountCache : _prodCatCountCache;
-    return cache[_normalize(cat)] ?? 0;
+    if (_mode == _FindMode.herbal) {
+      var rems = _remedies;
+      if (_selSubcategory != null) rems = rems.where((r) => _normalize(r['filter_subcategory']) == _normalize(_selSubcategory)).toList();
+      if (_selIllness     != null) rems = rems.where((r) => _normalize(r['filter_illness'])     == _normalize(_selIllness)).toList();
+      if (_selSymptom     != null) rems = rems.where((r) {
+        final syms = r['filter_symptoms'];
+        if (syms is List) return syms.any((s) => _normalize(s) == _normalize(_selSymptom));
+        return false;
+      }).toList();
+      return rems.where((r) => _normalize(r['filter_category']) == _normalize(cat)).length;
+    } else {
+      var rows = _allProductSkuRows;
+      if (_selSubcategory != null) rows = rows.where((r) => _normalize(r['subcategory']) == _normalize(_selSubcategory)).toList();
+      if (_selIllness     != null) rows = rows.where((r) => _normalize(r['illness'])     == _normalize(_selIllness)).toList();
+      if (_selSymptom     != null) rows = rows.where((r) => _normalize(r['symptom'])     == _normalize(_selSymptom)).toList();
+      return rows.where((r) => _normalize(r['category']) == _normalize(cat)).length;
+    }
   }
 
   int _countForSubcategory(String sub) {
     if (_mode == _FindMode.herbal) {
       var rems = _remedies;
-      if (_selCategory != null) {
-        rems = rems.where((r) => _normalize(r['filter_category']) == _normalize(_selCategory)).toList();
-      }
+      if (_selCategory != null) rems = rems.where((r) => _normalize(r['filter_category']) == _normalize(_selCategory)).toList();
+      if (_selIllness  != null) rems = rems.where((r) => _normalize(r['filter_illness'])  == _normalize(_selIllness)).toList();
+      if (_selSymptom  != null) rems = rems.where((r) {
+        final syms = r['filter_symptoms'];
+        if (syms is List) return syms.any((s) => _normalize(s) == _normalize(_selSymptom));
+        return false;
+      }).toList();
       return rems.where((r) => _normalize(r['filter_subcategory']) == _normalize(sub)).length;
     } else {
       var rows = _allProductSkuRows;
-      if (_selCategory != null) {
-        rows = rows.where((r) => _normalize(r['category']) == _normalize(_selCategory)).toList();
-      }
+      if (_selCategory != null) rows = rows.where((r) => _normalize(r['category']) == _normalize(_selCategory)).toList();
+      if (_selIllness  != null) rows = rows.where((r) => _normalize(r['illness'])  == _normalize(_selIllness)).toList();
+      if (_selSymptom  != null) rows = rows.where((r) => _normalize(r['symptom'])  == _normalize(_selSymptom)).toList();
       return rows.where((r) => _normalize(r['subcategory']) == _normalize(sub)).length;
     }
   }
@@ -216,11 +243,17 @@ class _CategoryScreenState extends State<CategoryScreen> {
       var rems = _remedies;
       if (_selCategory    != null) rems = rems.where((r) => _normalize(r['filter_category'])    == _normalize(_selCategory)).toList();
       if (_selSubcategory != null) rems = rems.where((r) => _normalize(r['filter_subcategory']) == _normalize(_selSubcategory)).toList();
+      if (_selSymptom     != null) rems = rems.where((r) {
+        final syms = r['filter_symptoms'];
+        if (syms is List) return syms.any((s) => _normalize(s) == _normalize(_selSymptom));
+        return false;
+      }).toList();
       return rems.where((r) => _normalize(r['filter_illness']) == _normalize(ill)).length;
     } else {
       var rows = _allProductSkuRows;
       if (_selCategory    != null) rows = rows.where((r) => _normalize(r['category'])    == _normalize(_selCategory)).toList();
       if (_selSubcategory != null) rows = rows.where((r) => _normalize(r['subcategory']) == _normalize(_selSubcategory)).toList();
+      if (_selSymptom     != null) rows = rows.where((r) => _normalize(r['symptom'])     == _normalize(_selSymptom)).toList();
       return rows.where((r) => _normalize(r['illness']) == _normalize(ill)).length;
     }
   }
@@ -356,22 +389,33 @@ class _CategoryScreenState extends State<CategoryScreen> {
     }
   }
 
+  // ── Bidirectional onChange — set the changed filter, then drop any
+  //    selections that are no longer valid in the new filtered option lists.
+  void _validateSelections() {
+    // Called INSIDE setState — only mutates the _sel* variables.
+    // Re-evaluate each selection against the current option lists.
+    // Note: getters are recomputed each call so order matters: clear from the
+    // bottom up so an upper clear doesn't mask a lower one that was still valid.
+    if (_selSymptom     != null && !_symptoms.contains(_selSymptom))         _selSymptom     = null;
+    if (_selIllness     != null && !_illnesses.contains(_selIllness))         _selIllness     = null;
+    if (_selSubcategory != null && !_subcategories.contains(_selSubcategory)) _selSubcategory = null;
+    if (_selCategory    != null && !_categories.contains(_selCategory))       _selCategory    = null;
+  }
+
   void _onCategoryChanged(String? val) => setState(() {
-    _selCategory = val; _selSubcategory = null;
-    _selIllness = null; _selSymptom = null; _selectedRow = null;
+    _selCategory = val; _selectedRow = null; _validateSelections();
   });
 
   void _onSubcategoryChanged(String? val) => setState(() {
-    _selSubcategory = val; _selIllness = null;
-    _selSymptom = null; _selectedRow = null;
+    _selSubcategory = val; _selectedRow = null; _validateSelections();
   });
 
   void _onIllnessChanged(String? val) => setState(() {
-    _selIllness = val; _selSymptom = null; _selectedRow = null;
+    _selIllness = val; _selectedRow = null; _validateSelections();
   });
 
   void _onSymptomChanged(String? val) => setState(() {
-    _selSymptom = val; _selectedRow = null;
+    _selSymptom = val; _selectedRow = null; _validateSelections();
   });
 
   void _onRowTap(Map<String, dynamic> row) => setState(() {
@@ -575,7 +619,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
                           value: _selSubcategory,
                           items: _subcategories,
                           onChanged: _onSubcategoryChanged,
-                          enabled: _selCategory != null || _subcategories.isNotEmpty,
+                          enabled: _subcategories.isNotEmpty,
                           counts: Map.fromEntries(_subcategories.map((s) => MapEntry(s, _countForSubcategory(s)))),
                         )),
                       ],
