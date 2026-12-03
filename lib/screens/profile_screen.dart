@@ -650,7 +650,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                             const Divider(height: 1, indent: 48),
                             _MenuRow(
-                              icon: Icons.login_outlined,
+                              icon: Icons.history_outlined,
                               label: 'User login log',
                               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminLoginLogScreen())),
                             ),
