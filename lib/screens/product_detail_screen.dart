@@ -157,6 +157,7 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
   List<Map<String, dynamic>> _siblingProducts = [];
   bool _isSaved = false;
   bool _savingToggle = false;
+  String _encouragement = '';
 
   @override
   void initState() {
@@ -167,6 +168,25 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
     _loadFresh();
     _loadSiblings();
     _checkSaved();
+    _loadEncouragement();
+  }
+
+  Future<void> _loadEncouragement() async {
+    try {
+      final data = await SupabaseService.supabase
+          .from('remedies')
+          .select('encouragement')
+          .not('encouragement', 'is', null)
+          .neq('encouragement', '')
+          .order('id')
+          .limit(364);
+      final rows = (data as List).cast<Map<String, dynamic>>();
+      if (rows.isEmpty) return;
+      // Rotate through quotes based on the day so it changes daily
+      final idx = DateTime.now().difference(DateTime(2024)).inDays % rows.length;
+      final text = rows[idx]['encouragement']?.toString() ?? '';
+      if (mounted && text.isNotEmpty) setState(() => _encouragement = text);
+    } catch (_) {}
   }
 
   Future<void> _checkSaved() async {
@@ -304,6 +324,7 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
                       Text(inStock ? 'In stock · Ships in $deliveryDays days' : 'Out of stock',
                           style: TextStyle(fontSize: 12, color: inStock ? Colors.green : Colors.red, fontWeight: FontWeight.w500)),
                     ]),
+                    if (_encouragement.isNotEmpty) _ShopQuoteCard(text: _encouragement),
                     const SectionLabel("WHAT'S INCLUDED"),
                     Container(
                       padding: const EdgeInsets.all(14),
@@ -481,3 +502,64 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
   }
 }
 
+
+// ── Shop Quote Card ───────────────────────────────────────────────────────
+// Compact encouragement quote shown above product description.
+// Format in DB: "Quote text — Source (Reference)"
+class _ShopQuoteCard extends StatelessWidget {
+  final String text;
+  const _ShopQuoteCard({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    // Split "quote text — attribution" on the em-dash separator
+    String quote = text;
+    String attribution = '';
+    final sepIdx = text.indexOf(' — ');
+    if (sepIdx != -1) {
+      quote       = text.substring(0, sepIdx).trim();
+      attribution = '— ${text.substring(sepIdx + 3).trim()}';
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 12, bottom: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE8DFC8), width: 1),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 4, offset: const Offset(0, 1))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            quote,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontStyle: FontStyle.italic,
+              color: Color(0xFF3A2E1E),
+              height: 1.4,
+            ),
+          ),
+          if (attribution.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              attribution,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 11,
+                fontStyle: FontStyle.italic,
+                color: Color(0xFF8B6F47),
+                height: 1.3,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
