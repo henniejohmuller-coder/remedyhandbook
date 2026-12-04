@@ -373,6 +373,11 @@
     });
 
     // ── Show banner 2 s after load ────────────────────────────────────────
+    // Only shown when Chrome's install prompt is ready, OR on iOS (which
+    // never fires beforeinstallprompt — always needs manual instructions).
+    // On Android/desktop, if beforeinstallprompt hasn't fired the app is
+    // likely already installed; suppress the popup rather than show a
+    // useless "click the address bar" fallback.
     window.addEventListener('load', function() {
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/sw.js').then(function(reg) {
@@ -386,12 +391,28 @@
           console.log('[PWA] Running as installed app — banner suppressed');
           return;
         }
-        _showBanner();
-        console.log('[PWA] Banner shown', {
-          standalone:      _isStandalone(),
-          promptAvailable: deferredInstallPrompt !== null,
-          platform:        _isAndroid() ? 'android' : _isIOS() ? 'ios' : 'desktop'
-        });
+        // iOS: show always (no beforeinstallprompt on iOS, manual steps needed)
+        if (_isIOS()) {
+          _showBanner();
+          console.log('[PWA] Banner shown (iOS — manual install)');
+          return;
+        }
+        // Android / Desktop: only show if Chrome's prompt is ready
+        if (deferredInstallPrompt !== null) {
+          _showBanner();
+          console.log('[PWA] Banner shown', {
+            standalone:      _isStandalone(),
+            promptAvailable: true,
+            platform:        _isAndroid() ? 'android' : 'desktop'
+          });
+        } else {
+          // beforeinstallprompt hasn't fired — app is likely already installed
+          // in Chrome. Don't show the popup; it would only display a confusing
+          // "click the address bar" fallback instead of installing.
+          console.log('[PWA] Banner suppressed — beforeinstallprompt not fired', {
+            note: 'App may already be installed. Uninstall it first to re-enable the prompt.'
+          });
+        }
       }, 2000);
     });
   </script>
