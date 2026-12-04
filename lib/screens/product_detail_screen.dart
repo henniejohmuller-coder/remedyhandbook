@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
@@ -182,11 +183,9 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
           .limit(364);
       final rows = (data as List).cast<Map<String, dynamic>>();
       if (rows.isEmpty) return;
-      // Each product gets a unique quote (based on its ID) that also
-      // shifts daily, so the quote changes without every product showing the same one.
-      final productSeed = (_product['id']?.toString() ?? '0').hashCode.abs();
-      final daySeed     = DateTime.now().difference(DateTime(2024)).inDays;
-      final idx         = (productSeed + daySeed) % rows.length;
+      // Pick a random quote each time the page opens so it never
+      // duplicates what a herbal remedy page shows for the same entry.
+      final idx = Random().nextInt(rows.length);
       final text = rows[idx]['encouragement']?.toString() ?? '';
       if (mounted && text.isNotEmpty) setState(() => _encouragement = text);
     } catch (_) {}
