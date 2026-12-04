@@ -504,6 +504,29 @@
         <div id="di-log"></div>
       </div>
 
+      <!-- RESET -->
+      <div class="dp-sec">
+        <div class="dp-sec-hd">Testing</div>
+        <div class="dp-row" style="margin-top:4px">
+          <span class="dp-lbl">pwa_first_visit</span>
+          <span class="dp-val" id="di-fv" style="font-size:10px">—</span>
+        </div>
+        <div class="dp-row">
+          <span class="dp-lbl">pwa_dismissed_at</span>
+          <span class="dp-val" id="di-da" style="font-size:10px">—</span>
+        </div>
+        <button onclick="
+          try {
+            localStorage.removeItem('pwa_first_visit');
+            localStorage.removeItem('pwa_dismissed_at');
+            addLog('[PWA] Timer reset — reloading…', '');
+          } catch(e) {}
+          setTimeout(function(){ location.reload(); }, 600);
+        " style="margin-top:8px;width:100%;padding:7px 0;background:#c0392b;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer">
+          🔄 Reset PWA popup timer &amp; reload
+        </button>
+      </div>
+
     </div><!-- /pwa-dp-body -->
   </div><!-- /pwa-dp -->
 
@@ -657,6 +680,19 @@
       }
 
       set('di-ainst', d.appinstalled_fired ? ok('YES at ' + (d.appinstalled_time || '').slice(11,19)) : wait('waiting'));
+
+      // Testing: show localStorage timer values
+      try {
+        var fv = localStorage.getItem('pwa_first_visit');
+        var da = localStorage.getItem('pwa_dismissed_at');
+        var now2 = Date.now();
+        document.getElementById('di-fv').innerHTML = fv
+          ? info(new Date(parseInt(fv,10)).toLocaleString() + ' (' + Math.round((now2-parseInt(fv,10))/86400000) + 'd ago)')
+          : '<span style="color:#27ae60">not set</span>';
+        document.getElementById('di-da').innerHTML = da
+          ? info(new Date(parseInt(da,10)).toLocaleString() + ' (' + Math.round((now2-parseInt(da,10))/86400000) + 'd ago)')
+          : '<span style="color:#27ae60">not set</span>';
+      } catch(e) {}
 
       // JS errors
       var errEl = document.getElementById('di-errs');
