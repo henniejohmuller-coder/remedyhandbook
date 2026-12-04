@@ -182,8 +182,11 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
           .limit(364);
       final rows = (data as List).cast<Map<String, dynamic>>();
       if (rows.isEmpty) return;
-      // Rotate through quotes based on the day so it changes daily
-      final idx = DateTime.now().difference(DateTime(2024)).inDays % rows.length;
+      // Each product gets a unique quote (based on its ID) that also
+      // shifts daily, so the quote changes without every product showing the same one.
+      final productSeed = (_product['id']?.toString() ?? '0').hashCode.abs();
+      final daySeed     = DateTime.now().difference(DateTime(2024)).inDays;
+      final idx         = (productSeed + daySeed) % rows.length;
       final text = rows[idx]['encouragement']?.toString() ?? '';
       if (mounted && text.isNotEmpty) setState(() => _encouragement = text);
     } catch (_) {}
