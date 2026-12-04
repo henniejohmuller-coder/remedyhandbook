@@ -370,44 +370,7 @@
     _dismissBtn.addEventListener('click', function() {
       _dismissed = true;
       _hideBanner();
-      // Snooze — don't show again for 7 days after dismissal
-      try { localStorage.setItem('pwa_dismissed_at', String(Date.now())); } catch(e) {}
     });
-
-    // ── 7-day gate helpers ────────────────────────────────────────────────
-    var _SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
-
-    function _shouldShowBanner() {
-      try {
-        var now = Date.now();
-
-        // Record first visit (once only)
-        var firstVisit = localStorage.getItem('pwa_first_visit');
-        if (!firstVisit) {
-          localStorage.setItem('pwa_first_visit', String(now));
-          console.log('[PWA] First visit recorded — popup will show after 7 days');
-          return false;
-        }
-
-        // Not yet 7 days since first visit
-        if (now - parseInt(firstVisit, 10) < _SEVEN_DAYS) {
-          console.log('[PWA] < 7 days since first visit — popup suppressed');
-          return false;
-        }
-
-        // Not yet 7 days since last dismissal
-        var dismissedAt = localStorage.getItem('pwa_dismissed_at');
-        if (dismissedAt && now - parseInt(dismissedAt, 10) < _SEVEN_DAYS) {
-          console.log('[PWA] < 7 days since last dismissal — popup suppressed');
-          return false;
-        }
-
-        return true;
-      } catch(e) {
-        // localStorage unavailable (private browsing etc.) — show banner
-        return true;
-      }
-    }
 
     // ── Show banner 2 s after load ────────────────────────────────────────
     window.addEventListener('load', function() {
@@ -423,7 +386,6 @@
           console.log('[PWA] Running as installed app — banner suppressed');
           return;
         }
-        if (!_shouldShowBanner()) return;
         _showBanner();
         console.log('[PWA] Banner shown', {
           standalone:      _isStandalone(),
@@ -504,24 +466,12 @@
         <div id="di-log"></div>
       </div>
 
-      <!-- RESET -->
+      <!-- TESTING -->
       <div class="dp-sec">
         <div class="dp-sec-hd">Testing</div>
         <div class="dp-row" style="margin-top:4px">
           <span class="dp-lbl">isStandalone()</span>
           <span class="dp-val" id="di-sa2">—</span>
-        </div>
-        <div class="dp-row">
-          <span class="dp-lbl">shouldShowBanner()</span>
-          <span class="dp-val" id="di-ssb">—</span>
-        </div>
-        <div class="dp-row">
-          <span class="dp-lbl">pwa_first_visit</span>
-          <span class="dp-val" id="di-fv" style="font-size:10px">—</span>
-        </div>
-        <div class="dp-row">
-          <span class="dp-lbl">pwa_dismissed_at</span>
-          <span class="dp-val" id="di-da" style="font-size:10px">—</span>
         </div>
         <button onclick="
           _dismissed = false;
@@ -529,17 +479,6 @@
           addLog('[PWA] Popup forced open via debug panel', '');
         " style="margin-top:8px;width:100%;padding:7px 0;background:#2980b9;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer">
           👁 Force show popup now
-        </button>
-        <button onclick="
-          try {
-            var eightDaysAgo = String(Date.now() - 8 * 24 * 60 * 60 * 1000);
-            localStorage.setItem('pwa_first_visit', eightDaysAgo);
-            localStorage.removeItem('pwa_dismissed_at');
-          } catch(e) {}
-          addLog('[PWA] Timer reset — reloading…', '');
-          setTimeout(function(){ location.reload(); }, 400);
-        " style="margin-top:6px;width:100%;padding:7px 0;background:#c0392b;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer">
-          🔄 Reset timer &amp; reload
         </button>
       </div>
 
@@ -702,31 +641,7 @@
         var sa2 = _isStandalone();
         document.getElementById('di-sa2').innerHTML = sa2
           ? '<span class="fail">YES — banner suppressed (open in Chrome, not from home screen)</span>'
-          : '<span class="ok">NO — banner allowed</span>';
-
-        // Compute shouldShow WITHOUT calling _shouldShowBanner() (it has side effects)
-        var ssbVal = (function() {
-          var now3 = Date.now(), SEVEN = 7*24*60*60*1000;
-          var fv3 = localStorage.getItem('pwa_first_visit');
-          if (!fv3) return 'false — no first_visit yet (will be set on load)';
-          if (now3 - parseInt(fv3,10) < SEVEN) return 'false — first_visit < 7d ago';
-          var da3 = localStorage.getItem('pwa_dismissed_at');
-          if (da3 && now3 - parseInt(da3,10) < SEVEN) return 'false — dismissed < 7d ago';
-          return 'true';
-        })();
-        document.getElementById('di-ssb').innerHTML = ssbVal === 'true'
-          ? '<span class="ok">true — will show</span>'
-          : '<span class="fail">' + ssbVal + '</span>';
-
-        var fv = localStorage.getItem('pwa_first_visit');
-        var da = localStorage.getItem('pwa_dismissed_at');
-        var now2 = Date.now();
-        document.getElementById('di-fv').innerHTML = fv
-          ? info(new Date(parseInt(fv,10)).toLocaleString() + ' (' + Math.round((now2-parseInt(fv,10))/86400000) + 'd ago)')
-          : '<span style="color:#27ae60">not set</span>';
-        document.getElementById('di-da').innerHTML = da
-          ? info(new Date(parseInt(da,10)).toLocaleString() + ' (' + Math.round((now2-parseInt(da,10))/86400000) + 'd ago)')
-          : '<span style="color:#27ae60">not set</span>';
+          : '<span class="ok">NO — banner will show</span>';
       } catch(e) {}
 
       // JS errors
