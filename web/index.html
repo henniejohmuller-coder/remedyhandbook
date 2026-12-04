@@ -508,6 +508,14 @@
       <div class="dp-sec">
         <div class="dp-sec-hd">Testing</div>
         <div class="dp-row" style="margin-top:4px">
+          <span class="dp-lbl">isStandalone()</span>
+          <span class="dp-val" id="di-sa2">—</span>
+        </div>
+        <div class="dp-row">
+          <span class="dp-lbl">shouldShowBanner()</span>
+          <span class="dp-val" id="di-ssb">—</span>
+        </div>
+        <div class="dp-row">
           <span class="dp-lbl">pwa_first_visit</span>
           <span class="dp-val" id="di-fv" style="font-size:10px">—</span>
         </div>
@@ -516,17 +524,22 @@
           <span class="dp-val" id="di-da" style="font-size:10px">—</span>
         </div>
         <button onclick="
+          _dismissed = false;
+          _showBanner();
+          addLog('[PWA] Popup forced open via debug panel', '');
+        " style="margin-top:8px;width:100%;padding:7px 0;background:#2980b9;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer">
+          👁 Force show popup now
+        </button>
+        <button onclick="
           try {
-            // Set first_visit to 8 days ago so the 7-day gate passes immediately.
-            // Removing it would cause _shouldShowBanner() to record 'now' and return false.
             var eightDaysAgo = String(Date.now() - 8 * 24 * 60 * 60 * 1000);
             localStorage.setItem('pwa_first_visit', eightDaysAgo);
             localStorage.removeItem('pwa_dismissed_at');
-            addLog('[PWA] Timer reset (first_visit → 8d ago) — reloading…', '');
           } catch(e) {}
-          setTimeout(function(){ location.reload(); }, 600);
-        " style="margin-top:8px;width:100%;padding:7px 0;background:#c0392b;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer">
-          🔄 Reset PWA popup timer &amp; reload
+          addLog('[PWA] Timer reset — reloading…', '');
+          setTimeout(function(){ location.reload(); }, 400);
+        " style="margin-top:6px;width:100%;padding:7px 0;background:#c0392b;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer">
+          🔄 Reset timer &amp; reload
         </button>
       </div>
 
@@ -684,8 +697,27 @@
 
       set('di-ainst', d.appinstalled_fired ? ok('YES at ' + (d.appinstalled_time || '').slice(11,19)) : wait('waiting'));
 
-      // Testing: show localStorage timer values
+      // Testing section
       try {
+        var sa2 = _isStandalone();
+        document.getElementById('di-sa2').innerHTML = sa2
+          ? '<span class="fail">YES — banner suppressed (open in Chrome, not from home screen)</span>'
+          : '<span class="ok">NO — banner allowed</span>';
+
+        // Compute shouldShow WITHOUT calling _shouldShowBanner() (it has side effects)
+        var ssbVal = (function() {
+          var now3 = Date.now(), SEVEN = 7*24*60*60*1000;
+          var fv3 = localStorage.getItem('pwa_first_visit');
+          if (!fv3) return 'false — no first_visit yet (will be set on load)';
+          if (now3 - parseInt(fv3,10) < SEVEN) return 'false — first_visit < 7d ago';
+          var da3 = localStorage.getItem('pwa_dismissed_at');
+          if (da3 && now3 - parseInt(da3,10) < SEVEN) return 'false — dismissed < 7d ago';
+          return 'true';
+        })();
+        document.getElementById('di-ssb').innerHTML = ssbVal === 'true'
+          ? '<span class="ok">true — will show</span>'
+          : '<span class="fail">' + ssbVal + '</span>';
+
         var fv = localStorage.getItem('pwa_first_visit');
         var da = localStorage.getItem('pwa_dismissed_at');
         var now2 = Date.now();
