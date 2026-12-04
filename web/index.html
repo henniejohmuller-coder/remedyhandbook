@@ -412,24 +412,25 @@
             promptAvailable: true,
             platform:        _isAndroid() ? 'android' : 'desktop'
           });
-        } else if (_isAndroid() && !_isChrome()) {
-          // Non-Chrome Android browser (DuckDuckGo, Firefox, etc.) — these
-          // browsers don't fire beforeinstallprompt. Show a banner directing
-          // the user to open in Chrome to install.
+        } else if (_isAndroid()) {
+          // Android but beforeinstallprompt didn't fire.
+          // This happens in DuckDuckGo, Firefox, Samsung Internet and any
+          // browser whose UA contains "Chrome/" but isn't real Chrome — UA
+          // sniffing is unreliable so we don't try to distinguish them.
+          // Direct the user to open in Chrome where the native prompt works.
           _subEl.innerHTML = 'Open this page in <strong>Chrome</strong> to add the app to your home screen.';
           _installBtn.textContent = 'Open in Chrome';
           _installBtn.onclick = function() {
             var url = window.location.href;
-            // Intent URL opens the current page in Chrome on Android
+            // Android intent URL: opens the current page in Chrome
             window.location.href = 'intent://' + url.replace(/^https?:\/\//, '') +
               '#Intent;scheme=https;package=com.android.chrome;end';
           };
           _showBanner();
-          console.log('[PWA] Banner shown — non-Chrome Android, directing to Chrome');
+          console.log('[PWA] Banner shown — Android, no install prompt, directing to Chrome');
         } else {
-          // beforeinstallprompt hasn't fired — app is likely already installed
-          // in Chrome. Don't show the popup; it would only display a confusing
-          // "click the address bar" fallback instead of installing.
+          // Desktop — beforeinstallprompt hasn't fired (app likely already
+          // installed in Chrome). Suppress; no useful action to offer.
           console.log('[PWA] Banner suppressed — beforeinstallprompt not fired', {
             note: 'App may already be installed in Chrome. Uninstall it first to re-enable the prompt.'
           });
