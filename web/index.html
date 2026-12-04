@@ -517,9 +517,12 @@
         </div>
         <button onclick="
           try {
-            localStorage.removeItem('pwa_first_visit');
+            // Set first_visit to 8 days ago so the 7-day gate passes immediately.
+            // Removing it would cause _shouldShowBanner() to record 'now' and return false.
+            var eightDaysAgo = String(Date.now() - 8 * 24 * 60 * 60 * 1000);
+            localStorage.setItem('pwa_first_visit', eightDaysAgo);
             localStorage.removeItem('pwa_dismissed_at');
-            addLog('[PWA] Timer reset — reloading…', '');
+            addLog('[PWA] Timer reset (first_visit → 8d ago) — reloading…', '');
           } catch(e) {}
           setTimeout(function(){ location.reload(); }, 600);
         " style="margin-top:8px;width:100%;padding:7px 0;background:#c0392b;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer">
