@@ -20,10 +20,21 @@ class CategoryScreen extends StatefulWidget {
   static Map<String, dynamic>? _savedRow;
   static _FindMode _savedMode = _FindMode.herbal;
 
+  // ── In-memory cache: survives tab switches; invalidated on app restart ──
+  static List<Map<String, dynamic>>? _cachedAllRows;
+  static List<Map<String, dynamic>>? _cachedRemedies;
+  static List<Map<String, dynamic>>? _cachedProductSkuRows;
+  static List<Map<String, dynamic>>? _cachedProductRows;
+
   static void clearSaved() {
     _savedCategory = _savedSubcategory = _savedIllness = _savedSymptom = null;
     _savedRow = null;
     _savedMode = _FindMode.herbal;
+  }
+
+  /// Call after any data-changing operation (e.g. admin edit) to force a refresh.
+  static void invalidateCache() {
+    _cachedAllRows = _cachedRemedies = _cachedProductSkuRows = _cachedProductRows = null;
   }
 
   @override
@@ -312,72 +323,64 @@ class _CategoryScreenState extends State<CategoryScreen> {
   }
 
   Future<void> _loadAll() async {
+    // ── Instant path: serve from static cache (survives tab switches) ──────
+    if (CategoryScreen._cachedAllRows != null) {
+      _applyCache();
+      return;
+    }
+
     setState(() => _loading = true);
     try {
-      // Load herbal filter_matrix + remedies
-      final List<Map<String, dynamic>> all = [];
-      int from = 0;
-      const pageSize = 1000;
-      while (true) {
-        final page = await SupabaseService.supabase
-            .from('filter_matrix')
-            .select('category, subcategory, illness, symptom')
-            .order('category').order('subcategory').order('illness').order('symptom')
-            .range(from, from + pageSize - 1);
-        final pageList = List<Map<String, dynamic>>.from(page);
-        all.addAll(pageList);
-        if (pageList.length < pageSize) break;
-        from += pageSize;
-      }
+      // ── Parallel fetch: all three requests fire at the same time ──────────
+      // Fetch 1: herbal taxonomy (all filter_matrix rows, no SKU filter)
+      // Fetch 2: approved remedies (for herbal counts)
+      // Fetch 3: product rows with SKU (derive _productRows from this too,
+      //          eliminating the old 4th sequential getProductTaxonomyMatrix call)
+      final results = await Future.wait([
+        _fetchAllMatrixRows(),
+        _fetchApprovedRemedies(),
+        _fetchProductSkuRows(),
+      ]);
 
-      final List<Map<String, dynamic>> allRemedies = [];
-      int remFrom = 0;
-      while (true) {
-        final remPage = await SupabaseService.supabase
-            .from('remedies')
-            .select('filter_category, filter_subcategory, filter_illness, filter_symptoms')
-            .eq('status', 'approved')
-            .range(remFrom, remFrom + 999);
-        final remList = List<Map<String, dynamic>>.from(remPage);
-        allRemedies.addAll(remList);
-        if (remList.length < 1000) break;
-        remFrom += 1000;
-      }
+      final List<Map<String, dynamic>> all         = results[0];
+      final List<Map<String, dynamic>> allRemedies = results[1];
+      final List<Map<String, dynamic>> allProducts = results[2];
 
-      // Load products taxonomy matrix (deduplicated rows from filter_matrix SKU rows)
-      final prodMatrix = await SupabaseService.getProductTaxonomyMatrix();
-
-      // Load all filter_matrix rows with SKUs for count caches
-      final List<Map<String, dynamic>> allProducts = [];
-      int pFrom = 0;
-      while (true) {
-        final pPage = await SupabaseService.supabase
-            .from('filter_matrix')
-            .select('category, subcategory, illness, symptom, sku')
-            .not('sku', 'is', null)
-            .range(pFrom, pFrom + 999);
-        final pList = List<Map<String, dynamic>>.from(pPage);
-        allProducts.addAll(pList);
-        if (pList.length < 1000) break;
-        pFrom += 1000;
-      }
-
-      // Deduplicate taxonomy rows — filter_matrix has one row per SKU so the
-      // same (category, subcategory, illness, symptom) tuple can appear many
-      // times.  The Find table only needs unique taxonomy combinations.
-      final seen = <String>{};
+      // Deduplicate herbal taxonomy rows
+      final hSeen = <String>{};
       final dedupedAll = <Map<String, dynamic>>[];
       for (final r in all) {
         final key = '${r['category']}|${r['subcategory']}|${r['illness']}|${r['symptom']}';
-        if (seen.add(key)) dedupedAll.add(r);
+        if (hSeen.add(key)) dedupedAll.add(r);
       }
+
+      // Derive product taxonomy rows from allProducts — no extra network call needed
+      final pSeen = <String>{};
+      final prodMatrix = <Map<String, dynamic>>[];
+      for (final p in allProducts) {
+        final key = '${p['category']}|${p['subcategory']}|${p['illness']}|${p['symptom']}';
+        if (pSeen.add(key)) {
+          prodMatrix.add({
+            'category':    p['category'],
+            'subcategory': p['subcategory'],
+            'illness':     p['illness'],
+            'symptom':     p['symptom'],
+          });
+        }
+      }
+
+      // Store in static cache for instant subsequent visits
+      CategoryScreen._cachedAllRows        = dedupedAll;
+      CategoryScreen._cachedRemedies       = allRemedies;
+      CategoryScreen._cachedProductSkuRows = allProducts;
+      CategoryScreen._cachedProductRows    = prodMatrix;
 
       if (!mounted) return;
       setState(() {
         _allRows           = dedupedAll;
         _remedies          = allRemedies;
         _productRows       = prodMatrix;
-        _allProductSkuRows = allProducts;   // raw filter_matrix rows with sku
+        _allProductSkuRows = allProducts;
         _loading           = false;
         _buildCountCaches();
         _buildProductCountCaches(allProducts);
@@ -387,6 +390,72 @@ class _CategoryScreenState extends State<CategoryScreen> {
       if (!mounted) return;
       setState(() => _loading = false);
     }
+  }
+
+  /// Apply the static cache immediately — no loading state shown.
+  void _applyCache() {
+    setState(() {
+      _allRows           = CategoryScreen._cachedAllRows!;
+      _remedies          = CategoryScreen._cachedRemedies!;
+      _productRows       = CategoryScreen._cachedProductRows!;
+      _allProductSkuRows = CategoryScreen._cachedProductSkuRows!;
+      _loading           = false;
+      _buildCountCaches();
+      _buildProductCountCaches(_allProductSkuRows);
+    });
+  }
+
+  // ── Paginated fetch helpers (run in parallel via Future.wait) ─────────────
+  static Future<List<Map<String, dynamic>>> _fetchAllMatrixRows() async {
+    final all = <Map<String, dynamic>>[];
+    int from = 0;
+    const pageSize = 1000;
+    while (true) {
+      final page = await SupabaseService.supabase
+          .from('filter_matrix')
+          .select('category, subcategory, illness, symptom')
+          .order('category').order('subcategory').order('illness').order('symptom')
+          .range(from, from + pageSize - 1);
+      final pageList = List<Map<String, dynamic>>.from(page);
+      all.addAll(pageList);
+      if (pageList.length < pageSize) break;
+      from += pageSize;
+    }
+    return all;
+  }
+
+  static Future<List<Map<String, dynamic>>> _fetchApprovedRemedies() async {
+    final all = <Map<String, dynamic>>[];
+    int from = 0;
+    while (true) {
+      final page = await SupabaseService.supabase
+          .from('remedies')
+          .select('filter_category, filter_subcategory, filter_illness, filter_symptoms')
+          .eq('status', 'approved')
+          .range(from, from + 999);
+      final pageList = List<Map<String, dynamic>>.from(page);
+      all.addAll(pageList);
+      if (pageList.length < 1000) break;
+      from += 1000;
+    }
+    return all;
+  }
+
+  static Future<List<Map<String, dynamic>>> _fetchProductSkuRows() async {
+    final all = <Map<String, dynamic>>[];
+    int from = 0;
+    while (true) {
+      final page = await SupabaseService.supabase
+          .from('filter_matrix')
+          .select('category, subcategory, illness, symptom, sku')
+          .not('sku', 'is', null)
+          .range(from, from + 999);
+      final pageList = List<Map<String, dynamic>>.from(page);
+      all.addAll(pageList);
+      if (pageList.length < 1000) break;
+      from += 1000;
+    }
+    return all;
   }
 
   // ── Bidirectional onChange — set the changed filter, then drop any
