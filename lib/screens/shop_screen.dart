@@ -101,8 +101,64 @@ class _ShopScreenState extends State<ShopScreen> {
       if (mounted) setState(() => _search = v);
     });
   }
-  void _setCatFilter(String v)   => setState(() { _catFilter   = ShopScreen._savedCatFilter   = v; });
-  void _setBrandFilter(String v) => setState(() { _brandFilter = ShopScreen._savedBrandFilter = v; });
+
+  /// Types available given the currently selected brand (bottom-up: brand → narrows type).
+  List<String> get _availableTypeOptions {
+    var source = _products;
+    if (_taxSkus != null) {
+      source = source.where((p) => _taxSkus!.contains((p['sku'] ?? '').toString())).toList();
+    }
+    if (_brandFilter != 'All') {
+      source = source.where((p) =>
+        (p['brand'] ?? '').toString().trim().toLowerCase() == _brandFilter.toLowerCase()
+      ).toList();
+    }
+    final types = source
+        .map((p) => (p['product_type'] ?? '').toString().trim())
+        .where((t) => t.isNotEmpty)
+        .toSet()
+        .toList()..sort();
+    return ['All', ...types];
+  }
+
+  /// Brands available given the currently selected type (top-down: type → narrows brand).
+  List<String> get _availableBrandOptions {
+    var source = _products;
+    if (_taxSkus != null) {
+      source = source.where((p) => _taxSkus!.contains((p['sku'] ?? '').toString())).toList();
+    }
+    if (_catFilter != 'All') {
+      source = source.where((p) =>
+        (p['product_type'] ?? '').toString().trim().toLowerCase() == _catFilter.toLowerCase()
+      ).toList();
+    }
+    final brands = source
+        .map((p) => (p['brand'] ?? '').toString().trim())
+        .where((b) => b.isNotEmpty)
+        .toSet()
+        .toList()..sort();
+    return ['All', ...brands];
+  }
+
+  void _setCatFilter(String v) {
+    setState(() {
+      _catFilter = ShopScreen._savedCatFilter = v;
+      // If the selected brand is no longer available for this type, reset it.
+      if (_brandFilter != 'All' && !_availableBrandOptions.contains(_brandFilter)) {
+        _brandFilter = ShopScreen._savedBrandFilter = 'All';
+      }
+    });
+  }
+
+  void _setBrandFilter(String v) {
+    setState(() {
+      _brandFilter = ShopScreen._savedBrandFilter = v;
+      // If the selected type is no longer available for this brand, reset it.
+      if (_catFilter != 'All' && !_availableTypeOptions.contains(_catFilter)) {
+        _catFilter = ShopScreen._savedCatFilter = 'All';
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -390,7 +446,7 @@ class _ShopScreenState extends State<ShopScreen> {
                       ),
                       child: GestureDetector(
                         onTap: () => _showSearchDropdown(
-                          context, 'Brand', _brandOptions, _brandFilter,
+                          context, 'Brand', _availableBrandOptions, _brandFilter,
                           _setBrandFilter),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -441,7 +497,7 @@ class _ShopScreenState extends State<ShopScreen> {
                       ),
                       child: GestureDetector(
                         onTap: () => _showSearchDropdown(
-                          context, 'Type', _catOptions, _catFilter,
+                          context, 'Type', _availableTypeOptions, _catFilter,
                           _setCatFilter),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
