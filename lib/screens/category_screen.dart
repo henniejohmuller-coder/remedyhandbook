@@ -1085,43 +1085,59 @@ class _Dropdown extends StatelessWidget {
         ? (effectiveValue != null ? AppColors.primary : Colors.white70)
         : (effectiveValue != null ? AppColors.dark
             : (enabled ? AppColors.textSecondary : Colors.grey.shade400));
-    return GestureDetector(
-      onTap: enabled ? () => _showSearch(context) : null,
-      child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        decoration: isDark ? null : BoxDecoration(
-          color: enabled ? Colors.white : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-              color: effectiveValue != null ? AppColors.primary : Colors.grey.shade300,
-              width: effectiveValue != null ? 1.5 : 1.0),
-          boxShadow: enabled ? [BoxShadow(
-              color: Colors.black.withOpacity(0.04), blurRadius: 4)] : null,
-        ),
-        child: Row(children: [
-          Expanded(
-            child: Text(
-              effectiveValue ?? label,
-              style: TextStyle(
-                fontSize: 12,
-                color: textColor,
-                fontWeight: effectiveValue != null ? FontWeight.w600 : FontWeight.normal,
+
+    // Separate tap areas: text/label opens the search dialog; the X button
+    // only clears the value. Nesting both in one GestureDetector caused both
+    // actions to fire when the X was tapped (re-opening the dialog on clear).
+    return Container(
+      height: 44,
+      decoration: isDark ? null : BoxDecoration(
+        color: enabled ? Colors.white : Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+            color: effectiveValue != null ? AppColors.primary : Colors.grey.shade300,
+            width: effectiveValue != null ? 1.5 : 1.0),
+        boxShadow: enabled ? [BoxShadow(
+            color: Colors.black.withOpacity(0.04), blurRadius: 4)] : null,
+      ),
+      child: Row(children: [
+        // Label / selected value — tapping this opens the search dialog
+        Expanded(
+          child: GestureDetector(
+            onTap: enabled ? () => _showSearch(context) : null,
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              color: Colors.transparent,
+              child: Text(
+                effectiveValue ?? label,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: textColor,
+                  fontWeight: effectiveValue != null ? FontWeight.w600 : FontWeight.normal,
+                ),
+                overflow: TextOverflow.ellipsis,
               ),
-              overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (effectiveValue != null)
-            GestureDetector(
-              onTap: () => onChanged(null),
+        ),
+        // Right icon: X to clear (independent tap) or down-arrow (decorative)
+        if (effectiveValue != null)
+          GestureDetector(
+            onTap: () => onChanged(null),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 10),
               child: Icon(Icons.close, size: 16,
                   color: isDark ? Colors.white70 : AppColors.dark),
-            )
-          else
-            Icon(Icons.keyboard_arrow_down, size: 16,
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Icon(Icons.keyboard_arrow_down, size: 16,
                 color: isDark ? Colors.white70 : (enabled ? AppColors.dark : Colors.grey.shade400)),
-        ]),
-      ),
+          ),
+      ]),
     );
   }
 }
