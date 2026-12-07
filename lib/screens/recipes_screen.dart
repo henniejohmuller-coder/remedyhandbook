@@ -1061,10 +1061,12 @@ class _ActiveFilterBar extends StatelessWidget {
             child: const Text('Back to Find',
                 style: TextStyle(fontSize: 11, color: Colors.red, fontWeight: FontWeight.bold)),
           ),
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: onClear,
-            child: const Icon(Icons.close, size: 14, color: AppColors.primary),
+          const SizedBox(width: 4),
+          IconButton(
+            onPressed: onClear,
+            icon: const Icon(Icons.close, size: 14, color: AppColors.primary),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           ),
         ],
       ),
