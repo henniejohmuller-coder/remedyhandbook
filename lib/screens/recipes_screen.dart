@@ -357,7 +357,16 @@ class _RecipesScreenState extends State<RecipesScreen>
       if (_difficulty != 'All' && (r['difficulty'] ?? '').toString().toLowerCase() != _difficulty.toLowerCase()) return false;
       return true;
     }).toList()
-      ..sort((a, b) => (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString()));
+      ..sort((a, b) {
+        final filtered = !_activeFilters.isEmpty || _hasMatrixFilter;
+        if (filtered) {
+          // Highest validation_level first; name alphabetically as tiebreaker
+          final lvlA = (a['validation_level'] ?? 0) as int;
+          final lvlB = (b['validation_level'] ?? 0) as int;
+          if (lvlB != lvlA) return lvlB.compareTo(lvlA);
+        }
+        return (a['name'] ?? '').toString().compareTo((b['name'] ?? '').toString());
+      });
   }
 
   List<String> get _activeChips {
