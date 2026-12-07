@@ -62,13 +62,13 @@ class SupabaseService {
   static Future<List<Map<String, dynamic>>> getProducts({String? type, bool forceRefresh = false}) async {
     final now = DateTime.now();
     if (!forceRefresh && _productsCache != null && _productsCacheTime != null &&
-        now.difference(_productsCacheTime!).inSeconds < 30) {
+        now.difference(_productsCacheTime!).inMinutes < 5) {
       if (type != null) return _productsCache!.where((p) => p['type'] == type).toList();
       return _productsCache!;
     }
     final allProducts = <Map<String, dynamic>>[];
     int offset = 0;
-    const pageSize = 1000;
+    const pageSize = 3000; // load all products in one round-trip (we have ~2800)
     while (true) {
       final page = await supabase.from('products').select().eq('active', true).order('name', ascending: true).range(offset, offset + pageSize - 1);
       final pageList = List<Map<String, dynamic>>.from(page);

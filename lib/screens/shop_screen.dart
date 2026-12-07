@@ -589,8 +589,11 @@ class _ShopScreenState extends State<ShopScreen> {
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
-                  : _filtered.isEmpty
-                      ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  : Builder(builder: (context) {
+                      // Compute once per build — avoids 30+ redundant scans of 2,800 products.
+                      final filtered = _filtered;
+                      if (filtered.isEmpty) {
+                        return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                           const Icon(Icons.storefront_outlined, size: 48, color: AppColors.textSecondary),
                           const SizedBox(height: 8),
                           const Text('No products yet', style: AppTextStyles.heading3),
@@ -599,74 +602,76 @@ class _ShopScreenState extends State<ShopScreen> {
                           const SizedBox(height: 16),
                           TextButton.icon(onPressed: _loadProducts,
                               icon: const Icon(Icons.refresh, size: 16), label: const Text('Refresh')),
-                        ]))
-                      : Stack(
-                          children: [
-                            RefreshIndicator(
-                              onRefresh: _loadProducts,
-                              color: AppColors.primary,
-                              child: ListView.builder(
-                                controller: _scrollController,
-                                itemCount: _filtered.length,
-                                itemBuilder: (context, i) {
-                                  final p = _filtered[i];
-                                  return _ProductCard(
-                                    product: p,
-                                    onTap: () => Navigator.push(context, MaterialPageRoute(
-                                        builder: (_) => ProductDetailScreenDB(product: p))),
-                                  );
-                                },
-                              ),
+                        ]));
+                      }
+                      // Pre-build the A-Z letter→index map once (27 × n avoided).
+                      final Map<String, int> letterIndex = {};
+                      for (int i = 0; i < filtered.length; i++) {
+                        final first = (filtered[i]['name'] ?? '').toString().toUpperCase();
+                        if (first.isEmpty) continue;
+                        final ch = RegExp(r'[A-Z]').hasMatch(first[0]) ? first[0] : '#';
+                        letterIndex.putIfAbsent(ch, () => i);
+                      }
+                      return Stack(
+                        children: [
+                          RefreshIndicator(
+                            onRefresh: _loadProducts,
+                            color: AppColors.primary,
+                            child: ListView.builder(
+                              controller: _scrollController,
+                              itemCount: filtered.length,
+                              itemBuilder: (context, i) {
+                                final p = filtered[i];
+                                return _ProductCard(
+                                  product: p,
+                                  onTap: () => Navigator.push(context, MaterialPageRoute(
+                                      builder: (_) => ProductDetailScreenDB(product: p))),
+                                );
+                              },
                             ),
-                            // A-Z index
-                            Positioned(
-                              right: 0, top: 0, bottom: 0, width: 20,
-                              child: LayoutBuilder(
-                                builder: (context, constraints) {
-                                  final letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('');
-                                  return Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: letters.map((letter) {
-                                      final hasMatch = _filtered.any((p) {
-                                        final name = (p['name'] ?? '').toString().toUpperCase();
-                                        if (letter == '#') return name.isNotEmpty && !RegExp(r'[A-Z]').hasMatch(name[0]);
-                                        return name.startsWith(letter);
-                                      });
-                                      return Expanded(
-                                        child: GestureDetector(
-                                          onTap: () {
-                                            final idx = _filtered.indexWhere((p) {
-                                              final name = (p['name'] ?? '').toString().toUpperCase();
-                                              if (letter == '#') return name.isNotEmpty && !RegExp(r'[A-Z]').hasMatch(name[0]);
-                                              return name.startsWith(letter);
-                                            });
-                                            if (idx >= 0) {
-                                              _scrollController.animateTo(
-                                                idx * 120.0,
-                                                duration: const Duration(milliseconds: 300),
-                                                curve: Curves.easeOut,
-                                              );
-                                            }
-                                          },
-                                          child: Center(
-                                            child: Text(
-                                              letter,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w700,
-                                                color: hasMatch ? AppColors.dark : Colors.grey.shade300,
-                                              ),
+                          ),
+                          // A-Z index
+                          Positioned(
+                            right: 0, top: 0, bottom: 0, width: 20,
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('');
+                                return Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: letters.map((letter) {
+                                    final hasMatch = letterIndex.containsKey(letter);
+                                    return Expanded(
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          final idx = letterIndex[letter];
+                                          if (idx != null) {
+                                            _scrollController.animateTo(
+                                              idx * 120.0,
+                                              duration: const Duration(milliseconds: 300),
+                                              curve: Curves.easeOut,
+                                            );
+                                          }
+                                        },
+                                        child: Center(
+                                          child: Text(
+                                            letter,
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: hasMatch ? AppColors.dark : Colors.grey.shade300,
                                             ),
                                           ),
                                         ),
-                                      );
-                                    }).toList(),
-                                  );
-                                },
-                              ),
+                                      ),
+                                    );
+                                  }).toList(),
+                                );
+                              },
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
+                      );
+                    }),
             ),
           ],
         ),
@@ -716,6 +721,7 @@ class _ProductCard extends StatelessWidget {
                 width: 60, height: 60,
                 child: imageUrl.isNotEmpty
                     ? Image.network(imageUrl, fit: BoxFit.cover,
+                        cacheWidth: 120, cacheHeight: 120,
                         errorBuilder: (_, __, ___) => _placeholder(isComp))
                     : _placeholder(isComp),
               ),
