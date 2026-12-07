@@ -120,6 +120,8 @@ class _CategoryScreenState extends State<CategoryScreen> {
     if (_selSubcategory != null) rows = rows.where((r) => r['subcategory'] == _selSubcategory).toList();
     if (_selIllness     != null) rows = rows.where((r) => r['illness']     == _selIllness).toList();
     if (_selSymptom     != null) rows = rows.where((r) => r['symptom']     == _selSymptom).toList();
+    // Sort by highest validation_level first (herbal mode); products have no level
+    rows.sort((a, b) => ((b['max_level'] as int?) ?? 0).compareTo((a['max_level'] as int?) ?? 0));
     return rows;
   }
 
@@ -128,11 +130,12 @@ class _CategoryScreenState extends State<CategoryScreen> {
 
   // ── Build herbal count caches ────────────────────────────────────────────
   void _buildCountCaches() {
-    final rowCount = <String, int>{};
-    final catCount = <String, int>{};
-    final subCount = <String, int>{};
-    final illCount = <String, int>{};
-    final symCount = <String, int>{};
+    final rowCount    = <String, int>{};
+    final catCount    = <String, int>{};
+    final subCount    = <String, int>{};
+    final illCount    = <String, int>{};
+    final symCount    = <String, int>{};
+    final rowMaxLevel = <String, int>{};   // key → highest validation_level
 
     for (final rem in _remedies) {
       final cat  = _normalize(rem['filter_category']);
@@ -142,6 +145,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
       final syms = symsRaw is List
           ? symsRaw.map((s) => _normalize(s)).toList()
           : <String>[];
+      final lvl = (rem['validation_level'] as int?) ?? 0;
 
       catCount[cat] = (catCount[cat] ?? 0) + 1;
       final subKey = '$cat|$sub';
@@ -153,12 +157,19 @@ class _CategoryScreenState extends State<CategoryScreen> {
         final symKey = '$cat|$sub|$ill|$sym';
         symCount[symKey] = (symCount[symKey] ?? 0) + 1;
         rowCount[symKey] = (rowCount[symKey] ?? 0) + 1;
+        // Keep the highest validation_level for this filter combination
+        if (lvl > (rowMaxLevel[symKey] ?? 0)) rowMaxLevel[symKey] = lvl;
       }
     }
 
     final filtered = _allRows.where((row) {
       final key = '${_normalize(row['category'])}|${_normalize(row['subcategory'])}|${_normalize(row['illness'])}|${_normalize(row['symptom'])}';
       return (rowCount[key] ?? 0) > 0;
+    }).map((row) {
+      // Annotate each filter-matrix row with the highest validation_level
+      // among all remedies that match this filter combination.
+      final key = '${_normalize(row['category'])}|${_normalize(row['subcategory'])}|${_normalize(row['illness'])}|${_normalize(row['symptom'])}';
+      return {...row, 'max_level': rowMaxLevel[key] ?? 0};
     }).toList();
 
     _rowCountCache    = rowCount;
@@ -430,7 +441,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
     while (true) {
       final page = await SupabaseService.supabase
           .from('remedies')
-          .select('filter_category, filter_subcategory, filter_illness, filter_symptoms')
+          .select('filter_category, filter_subcategory, filter_illness, filter_symptoms, validation_level')
           .eq('status', 'approved')
           .range(from, from + 999);
       final pageList = List<Map<String, dynamic>>.from(page);
