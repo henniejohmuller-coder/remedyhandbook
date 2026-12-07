@@ -120,8 +120,6 @@ class _CategoryScreenState extends State<CategoryScreen> {
     if (_selSubcategory != null) rows = rows.where((r) => r['subcategory'] == _selSubcategory).toList();
     if (_selIllness     != null) rows = rows.where((r) => r['illness']     == _selIllness).toList();
     if (_selSymptom     != null) rows = rows.where((r) => r['symptom']     == _selSymptom).toList();
-    // Sort by highest validation_level first (herbal mode); products have no level
-    rows.sort((a, b) => ((b['max_level'] as int?) ?? 0).compareTo((a['max_level'] as int?) ?? 0));
     return rows;
   }
 
@@ -130,12 +128,11 @@ class _CategoryScreenState extends State<CategoryScreen> {
 
   // ── Build herbal count caches ────────────────────────────────────────────
   void _buildCountCaches() {
-    final rowCount    = <String, int>{};
-    final catCount    = <String, int>{};
-    final subCount    = <String, int>{};
-    final illCount    = <String, int>{};
-    final symCount    = <String, int>{};
-    final rowMaxLevel = <String, int>{};   // key → highest validation_level
+    final rowCount = <String, int>{};
+    final catCount = <String, int>{};
+    final subCount = <String, int>{};
+    final illCount = <String, int>{};
+    final symCount = <String, int>{};
 
     for (final rem in _remedies) {
       final cat  = _normalize(rem['filter_category']);
@@ -145,7 +142,6 @@ class _CategoryScreenState extends State<CategoryScreen> {
       final syms = symsRaw is List
           ? symsRaw.map((s) => _normalize(s)).toList()
           : <String>[];
-      final lvl = (rem['validation_level'] as int?) ?? 0;
 
       catCount[cat] = (catCount[cat] ?? 0) + 1;
       final subKey = '$cat|$sub';
@@ -157,19 +153,12 @@ class _CategoryScreenState extends State<CategoryScreen> {
         final symKey = '$cat|$sub|$ill|$sym';
         symCount[symKey] = (symCount[symKey] ?? 0) + 1;
         rowCount[symKey] = (rowCount[symKey] ?? 0) + 1;
-        // Keep the highest validation_level for this filter combination
-        if (lvl > (rowMaxLevel[symKey] ?? 0)) rowMaxLevel[symKey] = lvl;
       }
     }
 
     final filtered = _allRows.where((row) {
       final key = '${_normalize(row['category'])}|${_normalize(row['subcategory'])}|${_normalize(row['illness'])}|${_normalize(row['symptom'])}';
       return (rowCount[key] ?? 0) > 0;
-    }).map((row) {
-      // Annotate each filter-matrix row with the highest validation_level
-      // among all remedies that match this filter combination.
-      final key = '${_normalize(row['category'])}|${_normalize(row['subcategory'])}|${_normalize(row['illness'])}|${_normalize(row['symptom'])}';
-      return {...row, 'max_level': rowMaxLevel[key] ?? 0};
     }).toList();
 
     _rowCountCache    = rowCount;
@@ -441,7 +430,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
     while (true) {
       final page = await SupabaseService.supabase
           .from('remedies')
-          .select('filter_category, filter_subcategory, filter_illness, filter_symptoms, validation_level')
+          .select('filter_category, filter_subcategory, filter_illness, filter_symptoms')
           .eq('status', 'approved')
           .range(from, from + 999);
       final pageList = List<Map<String, dynamic>>.from(page);
@@ -1085,10 +1074,6 @@ class _Dropdown extends StatelessWidget {
         ? (effectiveValue != null ? AppColors.primary : Colors.white70)
         : (effectiveValue != null ? AppColors.dark
             : (enabled ? AppColors.textSecondary : Colors.grey.shade400));
-
-    // Separate tap areas: text/label opens the search dialog; the X button
-    // only clears the value. Nesting both in one GestureDetector caused both
-    // actions to fire when the X was tapped (re-opening the dialog on clear).
     return Container(
       height: 44,
       decoration: isDark ? null : BoxDecoration(
@@ -1100,44 +1085,56 @@ class _Dropdown extends StatelessWidget {
         boxShadow: enabled ? [BoxShadow(
             color: Colors.black.withOpacity(0.04), blurRadius: 4)] : null,
       ),
-      child: Row(children: [
-        // Label / selected value — tapping this opens the search dialog
-        Expanded(
-          child: GestureDetector(
-            onTap: enabled ? () => _showSearch(context) : null,
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-              color: Colors.transparent,
-              child: Text(
-                effectiveValue ?? label,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: textColor,
-                  fontWeight: effectiveValue != null ? FontWeight.w600 : FontWeight.normal,
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: enabled ? () => _showSearch(context) : null,
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                height: 44,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          effectiveValue ?? label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: textColor,
+                            fontWeight: effectiveValue != null ? FontWeight.w600 : FontWeight.normal,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (effectiveValue == null)
+                        Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 16,
+                          color: isDark
+                              ? Colors.white70
+                              : enabled
+                                  ? AppColors.dark
+                                  : Colors.grey.shade400,
+                        ),
+                    ],
+                  ),
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
             ),
           ),
-        ),
-        // Right icon: X to clear (independent tap) or down-arrow (decorative)
-        if (effectiveValue != null)
-          GestureDetector(
-            onTap: () => onChanged(null),
-            child: Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: Icon(Icons.close, size: 16,
-                  color: isDark ? Colors.white70 : AppColors.dark),
+          if (effectiveValue != null)
+            IconButton(
+              onPressed: () => onChanged(null),
+              icon: Icon(
+                Icons.close,
+                size: 16,
+                color: isDark ? Colors.white70 : AppColors.dark,
+              ),
             ),
-          )
-        else
-          Padding(
-            padding: const EdgeInsets.only(right: 10),
-            child: Icon(Icons.keyboard_arrow_down, size: 16,
-                color: isDark ? Colors.white70 : (enabled ? AppColors.dark : Colors.grey.shade400)),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }
