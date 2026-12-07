@@ -721,7 +721,6 @@ class _ProductCard extends StatelessWidget {
                 width: 60, height: 60,
                 child: imageUrl.isNotEmpty
                     ? Image.network(imageUrl, fit: BoxFit.contain,
-                        cacheWidth: 120,
                         errorBuilder: (_, __, ___) => _placeholder(isComp))
                     : _placeholder(isComp),
               ),
