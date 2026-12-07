@@ -201,6 +201,14 @@ class _LoginScreenState extends State<LoginScreen> {
         if (mounted) {
           if (response.session != null) {
             final userId = response.session!.user.id;
+            // Log the first login (registration auto-signs the user in)
+            try {
+              await SupabaseService.supabase.from('user_login_log').insert({
+                'user_id':  userId,
+                'email':    _emailController.text.trim(),
+                'platform': 'app',
+              });
+            } catch (_) {}
             await SupabaseService.updateProfile(userId, {
               'phone':    '$_countryCode${_phoneController.text.trim()}',
               'address':  _addressController.text.trim(),
@@ -220,11 +228,22 @@ class _LoginScreenState extends State<LoginScreen> {
           } else if (response.user != null) {
             // Try signing in immediately (confirmation off scenario)
             try {
-              await SupabaseService.signIn(
+              final signInResp = await SupabaseService.signIn(
                 _emailController.text.trim(),
                 _passwordController.text.trim(),
               );
               await SupabaseService.setSessionPersistence(_stayLoggedIn);
+              // Log first login from registration fallback sign-in
+              try {
+                final uid = signInResp.user?.id;
+                if (uid != null) {
+                  await SupabaseService.supabase.from('user_login_log').insert({
+                    'user_id':  uid,
+                    'email':    _emailController.text.trim(),
+                    'platform': 'app',
+                  });
+                }
+              } catch (_) {}
             } catch (_) {
               // Email confirmation required — show dialog
               setState(() => _loading = false);
