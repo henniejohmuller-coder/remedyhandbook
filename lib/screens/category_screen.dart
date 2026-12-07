@@ -25,6 +25,7 @@ class CategoryScreen extends StatefulWidget {
   static List<Map<String, dynamic>>? _cachedRemedies;
   static List<Map<String, dynamic>>? _cachedProductSkuRows;
   static List<Map<String, dynamic>>? _cachedProductRows;
+  static List<Map<String, dynamic>>? _cachedFilterGroups;
 
   static void clearSaved() {
     _savedCategory = _savedSubcategory = _savedIllness = _savedSymptom = null;
@@ -34,7 +35,7 @@ class CategoryScreen extends StatefulWidget {
 
   /// Call after any data-changing operation (e.g. admin edit) to force a refresh.
   static void invalidateCache() {
-    _cachedAllRows = _cachedRemedies = _cachedProductSkuRows = _cachedProductRows = null;
+    _cachedAllRows = _cachedRemedies = _cachedProductSkuRows = _cachedProductRows = _cachedFilterGroups = null;
   }
 
   @override
@@ -50,6 +51,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
   List<Map<String, dynamic>> _productRows       = [];   // deduplicated product taxonomy rows
   List<Map<String, dynamic>> _allProductSkuRows = [];   // raw filter_matrix rows with SKUs (for SKU lookup)
   List<Map<String, dynamic>> _remedies          = [];
+  List<Map<String, dynamic>> _filterGroups      = [];   // junction table: extra filter memberships
   bool _loading = true;
 
   // Count caches for herbal mode
@@ -139,6 +141,29 @@ class _CategoryScreenState extends State<CategoryScreen> {
       final sub  = _normalize(rem['filter_subcategory']);
       final ill  = _normalize(rem['filter_illness']);
       final symsRaw = rem['filter_symptoms'];
+      final syms = symsRaw is List
+          ? symsRaw.map((s) => _normalize(s)).toList()
+          : <String>[];
+
+      catCount[cat] = (catCount[cat] ?? 0) + 1;
+      final subKey = '$cat|$sub';
+      subCount[subKey] = (subCount[subKey] ?? 0) + 1;
+      final illKey = '$cat|$sub|$ill';
+      illCount[illKey] = (illCount[illKey] ?? 0) + 1;
+
+      for (final sym in syms) {
+        final symKey = '$cat|$sub|$ill|$sym';
+        symCount[symKey] = (symCount[symKey] ?? 0) + 1;
+        rowCount[symKey] = (rowCount[symKey] ?? 0) + 1;
+      }
+    }
+
+    // Also count remedies reachable via the junction table (extra filter memberships)
+    for (final grp in _filterGroups) {
+      final cat  = _normalize(grp['filter_category']);
+      final sub  = _normalize(grp['filter_subcategory']);
+      final ill  = _normalize(grp['filter_illness']);
+      final symsRaw = grp['filter_symptoms'];
       final syms = symsRaw is List
           ? symsRaw.map((s) => _normalize(s)).toList()
           : <String>[];
@@ -340,11 +365,13 @@ class _CategoryScreenState extends State<CategoryScreen> {
         _fetchAllMatrixRows(),
         _fetchApprovedRemedies(),
         _fetchProductSkuRows(),
+        _fetchFilterGroups(),
       ]);
 
-      final List<Map<String, dynamic>> all         = results[0];
-      final List<Map<String, dynamic>> allRemedies = results[1];
-      final List<Map<String, dynamic>> allProducts = results[2];
+      final List<Map<String, dynamic>> all          = results[0];
+      final List<Map<String, dynamic>> allRemedies  = results[1];
+      final List<Map<String, dynamic>> allProducts  = results[2];
+      final List<Map<String, dynamic>> filterGroups = results[3];
 
       // Deduplicate herbal taxonomy rows
       final hSeen = <String>{};
@@ -374,6 +401,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
       CategoryScreen._cachedRemedies       = allRemedies;
       CategoryScreen._cachedProductSkuRows = allProducts;
       CategoryScreen._cachedProductRows    = prodMatrix;
+      CategoryScreen._cachedFilterGroups   = filterGroups;
 
       if (!mounted) return;
       setState(() {
@@ -381,6 +409,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
         _remedies          = allRemedies;
         _productRows       = prodMatrix;
         _allProductSkuRows = allProducts;
+        _filterGroups      = filterGroups;
         _loading           = false;
         _buildCountCaches();
         _buildProductCountCaches(allProducts);
@@ -399,6 +428,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
       _remedies          = CategoryScreen._cachedRemedies!;
       _productRows       = CategoryScreen._cachedProductRows!;
       _allProductSkuRows = CategoryScreen._cachedProductSkuRows!;
+      _filterGroups      = CategoryScreen._cachedFilterGroups ?? [];
       _loading           = false;
       _buildCountCaches();
       _buildProductCountCaches(_allProductSkuRows);
@@ -439,6 +469,13 @@ class _CategoryScreenState extends State<CategoryScreen> {
       from += 1000;
     }
     return all;
+  }
+
+  static Future<List<Map<String, dynamic>>> _fetchFilterGroups() async {
+    final data = await SupabaseService.supabase
+        .from('remedy_filter_groups')
+        .select('filter_category, filter_subcategory, filter_illness, filter_symptoms');
+    return List<Map<String, dynamic>>.from(data);
   }
 
   static Future<List<Map<String, dynamic>>> _fetchProductSkuRows() async {

@@ -117,6 +117,8 @@ class _RecipesScreenState extends State<RecipesScreen>
 
   // ── Data ──────────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _allRemedies = [];
+  // Junction table: remedy_id → list of extra filter groups
+  Map<String, List<Map<String, dynamic>>> _filterGroupsByRemedyId = {};
   Map<String, Set<String>> _remedyProductIds = {};
   // Legacy flat lists (kept for herb/organ/country dropdowns)
   List<String> _organs     = ['All'];
@@ -206,8 +208,9 @@ class _RecipesScreenState extends State<RecipesScreen>
         _loading = false;
       });
 
-      // Load products in the background — buy buttons fill in after ~1 s
+      // Load products and junction-table filter groups in the background
       _loadProductsBackground();
+      _loadFilterGroups();
     } catch (e) {
       if (!mounted) return;
       setState(() => _loading = false);
@@ -264,6 +267,59 @@ class _RecipesScreenState extends State<RecipesScreen>
     } catch (_) {}
   }
 
+  /// Load extra filter memberships from the junction table (fire-and-forget).
+  Future<void> _loadFilterGroups() async {
+    try {
+      final data = await SupabaseService.supabase
+          .from('remedy_filter_groups')
+          .select('remedy_id, filter_category, filter_subcategory, filter_illness, filter_symptoms');
+      final map = <String, List<Map<String, dynamic>>>{};
+      for (final row in List<Map<String, dynamic>>.from(data)) {
+        final rid = row['remedy_id']?.toString() ?? '';
+        if (rid.isEmpty) continue;
+        map.putIfAbsent(rid, () => []).add(row);
+      }
+      if (mounted) setState(() => _filterGroupsByRemedyId = map);
+    } catch (_) {}
+  }
+
+  /// Returns true if [filterRow] (a remedy or junction row with filter_* fields)
+  /// matches the given [FilterState].
+  bool _filterRowMatchesState(Map<String, dynamic> filterRow, FilterState fs) {
+    if (fs.category != null &&
+        (filterRow['filter_category'] ?? '').toString().toLowerCase() != fs.category!.toLowerCase()) return false;
+    if (fs.subcategory != null &&
+        (filterRow['filter_subcategory'] ?? '').toString().toLowerCase() != fs.subcategory!.toLowerCase()) return false;
+    if (fs.illness != null &&
+        (filterRow['filter_illness'] ?? '').toString().toLowerCase() != fs.illness!.toLowerCase()) return false;
+    if (fs.symptom != null) {
+      final rawSyms = filterRow['filter_symptoms'];
+      final syms = rawSyms is List
+          ? rawSyms.map((s) => s.toString().toLowerCase().trim()).toList()
+          : <String>[];
+      if (!syms.any((s) => s == fs.symptom!.toLowerCase().trim())) return false;
+    }
+    return true;
+  }
+
+  /// Returns true if [filterRow] matches the in-screen cascading dropdown selections.
+  bool _filterRowMatchesDropdowns(Map<String, dynamic> filterRow) {
+    if (_selCategory != null &&
+        (filterRow['filter_category'] ?? '').toString().toLowerCase() != _selCategory!.toLowerCase()) return false;
+    if (_selSubcategory != null &&
+        (filterRow['filter_subcategory'] ?? '').toString().toLowerCase() != _selSubcategory!.toLowerCase()) return false;
+    if (_selIllness != null &&
+        (filterRow['filter_illness'] ?? '').toString().toLowerCase() != _selIllness!.toLowerCase()) return false;
+    if (_selSymptom != null) {
+      final rawSyms = filterRow['filter_symptoms'];
+      final syms = rawSyms is List
+          ? rawSyms.map((s) => s.toString().toLowerCase().trim()).toList()
+          : <String>[];
+      if (!syms.any((s) => s == _selSymptom!.toLowerCase().trim())) return false;
+    }
+    return true;
+  }
+
   // Multi-select filter match: true if no filter is set, or if ANY selected
   // chip overlaps with ANY value already on the remedy (remedy fields may
   // themselves hold several comma-separated values).
@@ -285,37 +341,18 @@ class _RecipesScreenState extends State<RecipesScreen>
 
       // ── Filter matrix filters from Category screen ───────────────────────
       if (!_activeFilters.isEmpty) {
-        if (_activeFilters.category != null &&
-            (r['filter_category'] ?? '').toString().toLowerCase() != _activeFilters.category!.toLowerCase()) return false;
-        if (_activeFilters.subcategory != null &&
-            (r['filter_subcategory'] ?? '').toString().toLowerCase() != _activeFilters.subcategory!.toLowerCase()) return false;
-        if (_activeFilters.illness != null &&
-            (r['filter_illness'] ?? '').toString().toLowerCase() != _activeFilters.illness!.toLowerCase()) return false;
-        if (_activeFilters.symptom != null) {
-          final rawSyms = r['filter_symptoms'];
-          List<String> syms = [];
-          if (rawSyms is List) {
-            syms = rawSyms.map((s) => s.toString().toLowerCase().trim()).toList();
-          }
-          if (!syms.any((s) => s == _activeFilters.symptom!.toLowerCase().trim())) return false;
+        // Check primary filter fields; if no match, check junction table groups
+        if (!_filterRowMatchesState(r, _activeFilters)) {
+          final groups = _filterGroupsByRemedyId[r['id']?.toString()] ?? [];
+          if (!groups.any((g) => _filterRowMatchesState(g, _activeFilters))) return false;
         }
       }
 
       // ── In-screen cascading dropdown filters (same field matching) ───────
       if (_hasMatrixFilter) {
-        if (_selCategory != null &&
-            (r['filter_category'] ?? '').toString().toLowerCase() != _selCategory!.toLowerCase()) return false;
-        if (_selSubcategory != null &&
-            (r['filter_subcategory'] ?? '').toString().toLowerCase() != _selSubcategory!.toLowerCase()) return false;
-        if (_selIllness != null &&
-            (r['filter_illness'] ?? '').toString().toLowerCase() != _selIllness!.toLowerCase()) return false;
-        if (_selSymptom != null) {
-          final rawSyms = r['filter_symptoms'];
-          List<String> syms = [];
-          if (rawSyms is List) {
-            syms = rawSyms.map((s) => s.toString().toLowerCase().trim()).toList();
-          }
-          if (!syms.any((s) => s == _selSymptom!.toLowerCase().trim())) return false;
+        if (!_filterRowMatchesDropdowns(r)) {
+          final groups = _filterGroupsByRemedyId[r['id']?.toString()] ?? [];
+          if (!groups.any((g) => _filterRowMatchesDropdowns(g))) return false;
         }
       }
 

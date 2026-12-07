@@ -5,6 +5,8 @@
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "rewrites": [
       {"source": "/download", "destination": "/download.html"},
+      {"source": "/test/**", "destination": "/test/index.html"},
+      {"source": "/test", "destination": "/test/index.html"},
       {"source": "**", "destination": "/index.html"}
     ],
     "headers": [
