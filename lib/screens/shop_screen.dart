@@ -225,24 +225,25 @@ class _ShopScreenState extends State<ShopScreen> {
           || (_filter == 'Herbal Remedies'  && type == 'Remedy')
           || (_filter == 'Exercise Support' && type == 'Exercise Support');
 
-      // Search across name, description, primary herb, main constituent, and brand
+      // Search: name, SKU, primary herb, main constituent, brand.
+      // Description is intentionally excluded — it's a long narrative that
+      // causes false positives (every multivitamin matches "b12", "vitamin c"
+      // etc. because those appear in ingredient lists within the description).
       final bool matchSearch;
       if (terms.isEmpty) {
         matchSearch = true;
       } else {
         final haystack = [
-          p['name']            ?? '',
-          p['description']     ?? '',
-          p['primary_herb']    ?? '',
+          p['name']             ?? '',
+          p['sku']              ?? '',
+          p['primary_herb']     ?? '',
           p['main_constituent'] ?? '',
-          p['brand']           ?? '',
+          p['brand']            ?? '',
         ].join(' ').toLowerCase();
         matchSearch = terms.any((term) {
           if (haystack.contains(term)) return true;
           // Word-level fallback: tokenise on whitespace and punctuation,
           // then require ALL words to appear (AND logic).
-          // This means "b12" shows all B12 products; "b12 methyl" shows
-          // only products containing both "b12" AND "methyl".
           final words = term.split(RegExp(r'[\s\(\)\[\]/\-,;]+'))
               .where((w) => w.length > 1)
               .toList();
