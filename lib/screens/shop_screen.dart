@@ -237,7 +237,14 @@ class _ShopScreenState extends State<ShopScreen> {
           p['main_constituent'] ?? '',
           p['brand']           ?? '',
         ].join(' ').toLowerCase();
-        matchSearch = terms.any((term) => haystack.contains(term));
+        matchSearch = terms.any((term) {
+          if (haystack.contains(term)) return true;
+          // Word-level fallback: tokenise on whitespace and punctuation
+          final words = term.split(RegExp(r'[\s\(\)\[\],;]+'))
+              .where((w) => w.length > 1)
+              .toList();
+          return words.isNotEmpty && words.any((w) => haystack.contains(w));
+        });
       }
 
       // Type dropdown filter
