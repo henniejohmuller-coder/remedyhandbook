@@ -194,8 +194,21 @@ class _ShopScreenState extends State<ShopScreen> {
       if (!mounted) return;
       final catList = data.map((p) => (p['product_type'] ?? '').toString().trim()).where((c) => c.isNotEmpty).toSet().toList()..sort();
       final brandList = data.map((p) => (p['brand'] ?? '').toString().trim()).where((b) => b.isNotEmpty).toSet().toList()..sort();
+      // Precompute normalised fields once on load so _bestTier() is fast.
+      final List<Map<String, dynamic>> enriched = data.map((p) {
+        final m = Map<String, dynamic>.from(p);
+        m['_normName']  = _normalizeSearch(p['name']);
+        m['_normDesc']  = _normalizeSearch(p['description']);
+        m['_normHerb']  = _normalizeSearch(p['primary_herb']);
+        m['_normCons']  = _normalizeSearch(p['main_constituent']);
+        m['_normBrand'] = _normalizeSearch(p['brand']);
+        m['_normType']  = _normalizeSearch(p['product_type']);
+        m['_normSku']   = _normalizeSearch(p['sku']);
+        return m;
+      }).toList();
+
       setState(() {
-        _products          = data;
+        _products          = enriched;
         _featuredProductIds = featuredIds;
         _catOptions        = ['All', ...catList];
         _brandOptions      = ['All', ...brandList];
@@ -207,88 +220,132 @@ class _ShopScreenState extends State<ShopScreen> {
     }
   }
 
-  /// Split search input by comma or semicolon into individual terms.
-  List<String> get _searchTerms => _search
+  // ── Search normalisation & token matching ────────────────────────────────
+
+  /// Normalise a field value or search query to lowercase tokens:
+  /// · µ / μ  → 'u'
+  /// · "1000 mcg" → "1000mcg"  (number + space + unit collapsed)
+  /// · all non-alphanumeric chars → space
+  /// · duplicate spaces removed
+  static String _normalizeSearch(dynamic value) {
+    return (value ?? '')
+        .toString()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[µμ]'), 'u')
+        .replaceAllMapped(
+          RegExp(r'(\d)\s+(mcg|mg|ml|iu|ug)\b', caseSensitive: false),
+          (m) => '${m[1]}${m[2]}',
+        )
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  /// True if [query] matches [token]:
+  /// · exact match always passes.
+  /// · numeric terms or single chars must match exactly
+  ///   (prevents "b1" matching "b12", "1000mcg" matching "5000mcg").
+  /// · otherwise prefix match is allowed ("methyl" → "methylcobalamin").
+  static bool _matchesToken(String query, String token) {
+    if (query == token) return true;
+    if (RegExp(r'\d').hasMatch(query) || query.length == 1) return false;
+    return token.startsWith(query);
+  }
+
+  /// True if every word in [group] matches at least one token in [normText].
+  /// [normText] must already be normalised via _normalizeSearch.
+  static bool _matchesGroupNorm(List<String> group, String normText) {
+    if (normText.isEmpty) return false;
+    final tokens = normText.split(' ').where((t) => t.isNotEmpty).toList();
+    return group.every((word) => tokens.any((tok) => _matchesToken(word, tok)));
+  }
+
+  /// Comma/semicolon-separated OR groups; each group is a list of AND tokens.
+  List<List<String>> get _searchGroups => _search
       .split(RegExp(r'[,;]'))
-      .map((t) => t.trim().toLowerCase())
-      .where((t) => t.isNotEmpty)
+      .map((g) => _normalizeSearch(g))
+      .where((g) => g.isNotEmpty)
+      .map((g) => g.split(' ').where((w) => w.isNotEmpty).toList())
+      .where((g) => g.isNotEmpty)
       .toList();
 
-  List<Map<String, dynamic>> get _filtered {
-    final terms = _searchTerms;
-    return _products.where((p) {
-      final type = (p['type'] ?? '').toString();
+  // ── Relevance tiers ───────────────────────────────────────────────────────
 
-      // Tab filter
-      final matchFilter = _filter == 'All'
-          || (_filter == 'Components'       && type == 'Component')
-          || (_filter == 'Herbal Remedies'  && type == 'Remedy')
-          || (_filter == 'Exercise Support' && type == 'Exercise Support');
+  /// Best relevance tier (1 = best) across all OR groups, or 99 if no match.
+  /// 1  exact name | 2  all words in name | 3  name+sku+constituents+herb
+  /// 4  herb+constituent only | 5  brand+category | 6  description only
+  int _bestTier(List<List<String>> groups, Map<String, dynamic> p) {
+    final nName  = (p['_normName']  ?? '') as String;
+    final nSku   = (p['_normSku']   ?? '') as String;
+    final nHerb  = (p['_normHerb']  ?? '') as String;
+    final nCons  = (p['_normCons']  ?? '') as String;
+    final nBrand = (p['_normBrand'] ?? '') as String;
+    final nType  = (p['_normType']  ?? '') as String;
+    final nDesc  = (p['_normDesc']  ?? '') as String;
 
-      // Search: name, SKU, primary herb, main constituent, brand.
-      // Description is intentionally excluded — it's a long narrative that
-      // causes false positives (every multivitamin matches "b12", "vitamin c"
-      // etc. because those appear in ingredient lists within the description).
-      final bool matchSearch;
-      if (terms.isEmpty) {
-        matchSearch = true;
+    int best = 99;
+    for (final group in groups) {
+      final groupStr = group.join(' ');
+      int tier;
+      if (nName == groupStr) {
+        tier = 1;
+      } else if (_matchesGroupNorm(group, nName)) {
+        tier = 2;
+      } else if (_matchesGroupNorm(group, '$nName $nSku $nCons $nHerb')) {
+        tier = 3;
+      } else if (_matchesGroupNorm(group, '$nCons $nHerb')) {
+        tier = 4;
+      } else if (_matchesGroupNorm(group, '$nBrand $nType')) {
+        tier = 5;
+      } else if (_matchesGroupNorm(group, nDesc)) {
+        tier = 6;
       } else {
-        final haystack = [
-          p['name']             ?? '',
-          p['sku']              ?? '',
-          p['primary_herb']     ?? '',
-          p['main_constituent'] ?? '',
-          p['brand']            ?? '',
-        ].join(' ').toLowerCase();
-        matchSearch = terms.any((term) {
-          if (haystack.contains(term)) return true;
-          // Word-level fallback: tokenise on whitespace and punctuation,
-          // then require ALL words to appear (AND logic).
-          final words = term.split(RegExp(r'[\s\(\)\[\]/\-,;]+'))
-              .where((w) => w.length > 1)
-              .toList();
-          if (words.isEmpty) return false;
-          return words.every((w) => haystack.contains(w));
-        });
+        tier = 99;
       }
+      if (tier < best) best = tier;
+      if (best == 1) break;
+    }
+    return best;
+  }
 
-      // Type dropdown filter
-      final matchCat = _catFilter == 'All'
-          || (p['product_type'] ?? '').toString().trim().toLowerCase()
-              == _catFilter.toLowerCase();
+  // ── Filter helpers ────────────────────────────────────────────────────────
 
-      // Brand dropdown filter
-      final matchBrand = _brandFilter == 'All'
-          || (p['brand'] ?? '').toString().trim().toLowerCase()
-              == _brandFilter.toLowerCase();
+  /// True if [p] passes all active dropdown / tab / SKU / featured filters
+  /// (independent of text search).
+  bool _passesFilters(Map<String, dynamic> p) {
+    final type = (p['type'] ?? '').toString();
+    if (_filter != 'All') {
+      if (_filter == 'Components'       && type != 'Component')       return false;
+      if (_filter == 'Herbal Remedies'  && type != 'Remedy')          return false;
+      if (_filter == 'Exercise Support' && type != 'Exercise Support') return false;
+    }
+    if (_catFilter != 'All' &&
+        (p['product_type'] ?? '').toString().trim().toLowerCase() != _catFilter.toLowerCase()) {
+      return false;
+    }
+    if (_brandFilter != 'All' &&
+        (p['brand'] ?? '').toString().trim().toLowerCase() != _brandFilter.toLowerCase()) {
+      return false;
+    }
+    if (_taxSkus != null && !_taxSkus!.contains((p['sku'] ?? '').toString())) return false;
+    if (_showFeaturedOnly &&
+        _featuredProductIds.isNotEmpty &&
+        !_featuredProductIds.contains((p['id'] ?? '').toString())) return false;
+    return true;
+  }
 
-      // SKU filter from Find → Shop Products (via filter_matrix)
-      final matchTaxSku = _taxSkus == null || _taxSkus!.contains((p['sku'] ?? '').toString());
+  // ── Filtered lists ────────────────────────────────────────────────────────
 
-      // Featured-only view: show only the ranked products for this taxonomy.
-      // If no featured products are defined yet, fall back to showing all SKU-matched products.
-      final matchFeatured = !_showFeaturedOnly ||
-          _featuredProductIds.isEmpty ||
-          _featuredProductIds.contains((p['id'] ?? '').toString());
+  /// Direct matches: tiers 1–5 (name / sku / ingredients / herb / brand).
+  /// When browsing (no search), returns all filter-passing products in
+  /// featured-first order.
+  List<Map<String, dynamic>> get _filtered {
+    final groups = _searchGroups;
+    final candidates = _products.where(_passesFilters).toList();
 
-      return matchFilter && matchSearch && matchCat && matchBrand && matchTaxSku && matchFeatured;
-    }).toList()
-      ..sort((a, b) {
-        final nameA = (a['name'] ?? '').toString().toLowerCase();
-        final nameB = (b['name'] ?? '').toString().toLowerCase();
-
-        if (terms.isNotEmpty) {
-          // During a search: relevance overrides featured rank.
-          // Name matches sort before description-only matches.
-          final aNameMatch = terms.any((t) => nameA.contains(t));
-          final bNameMatch = terms.any((t) => nameB.contains(t));
-          if (aNameMatch && !bNameMatch) return -1;
-          if (!aNameMatch && bNameMatch) return 1;
-          // Alphabetical within the same relevance tier
-          return nameA.compareTo(nameB);
-        }
-
-        // Browsing (no search): featured products first in rank order
+    if (groups.isEmpty) {
+      // Browsing: featured products first, then A–Z
+      return candidates..sort((a, b) {
         final idA = (a['id'] ?? '').toString();
         final idB = (b['id'] ?? '').toString();
         final ri = _featuredProductIds.indexOf(idA);
@@ -296,9 +353,39 @@ class _ShopScreenState extends State<ShopScreen> {
         if (ri != -1 && rj != -1) return ri.compareTo(rj);
         if (ri != -1) return -1;
         if (rj != -1) return 1;
-        // Alphabetical A–Z for non-featured
-        return nameA.compareTo(nameB);
+        return (a['_normName'] ?? '').toString()
+            .compareTo((b['_normName'] ?? '').toString());
       });
+    }
+
+    // Compute tier for each candidate once, then filter and sort.
+    final Map<Object?, int> tierOf = {
+      for (final p in candidates) p['id']: _bestTier(groups, p),
+    };
+
+    return candidates
+        .where((p) => (tierOf[p['id']] ?? 99) <= 5)
+        .toList()
+      ..sort((a, b) {
+        final ta = tierOf[a['id']] ?? 99;
+        final tb = tierOf[b['id']] ?? 99;
+        if (ta != tb) return ta.compareTo(tb);
+        return (a['_normName'] ?? '').toString()
+            .compareTo((b['_normName'] ?? '').toString());
+      });
+  }
+
+  /// Description-only matches (tier 6) — shown in "Related Products" section.
+  List<Map<String, dynamic>> get _filteredRelated {
+    final groups = _searchGroups;
+    if (groups.isEmpty) return [];
+    return _products
+        .where(_passesFilters)
+        .where((p) => _bestTier(groups, p) == 6)
+        .toList()
+      ..sort((a, b) =>
+          (a['_normName'] ?? '').toString()
+              .compareTo((b['_normName'] ?? '').toString()));
   }
 
   int get _totalTaxCount => _taxSkus == null
@@ -617,21 +704,46 @@ class _ShopScreenState extends State<ShopScreen> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
                   : Builder(builder: (context) {
-                      // Compute once per build — avoids 30+ redundant scans of 2,800 products.
+                      // Compute once per build — avoids redundant scans of 2,800 products.
                       final filtered = _filtered;
-                      if (filtered.isEmpty) {
+                      final related  = _filteredRelated;
+
+                      if (filtered.isEmpty && related.isEmpty) {
+                        final noProductsAtAll = _products.isEmpty;
                         return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          const Icon(Icons.storefront_outlined, size: 48, color: AppColors.textSecondary),
+                          Icon(
+                            noProductsAtAll ? Icons.storefront_outlined : Icons.search_off,
+                            size: 48, color: AppColors.textSecondary,
+                          ),
                           const SizedBox(height: 8),
-                          const Text('No products yet', style: AppTextStyles.heading3),
+                          Text(
+                            noProductsAtAll ? 'No products yet' : 'No matching products found',
+                            style: AppTextStyles.heading3,
+                          ),
                           const SizedBox(height: 4),
-                          const Text('Products added via Admin Review will appear here', style: AppTextStyles.caption, textAlign: TextAlign.center),
+                          Text(
+                            noProductsAtAll
+                                ? 'Products added via Admin Review will appear here'
+                                : 'Try a different search term',
+                            style: AppTextStyles.caption,
+                            textAlign: TextAlign.center,
+                          ),
                           const SizedBox(height: 16),
                           TextButton.icon(onPressed: _loadProducts,
                               icon: const Icon(Icons.refresh, size: 16), label: const Text('Refresh')),
                         ]));
                       }
-                      // Pre-build the A-Z letter→index map once (27 × n avoided).
+
+                      // Combined list layout:
+                      //   [direct products 0..filtered.length-1]
+                      //   [Related Products header, if any related]
+                      //   [related products]
+                      final bool hasRelated = related.isNotEmpty;
+                      final int headerIndex = filtered.length; // header position in item list
+                      final int relatedOffset = filtered.length + (hasRelated ? 1 : 0);
+                      final int totalItems = relatedOffset + related.length;
+
+                      // Pre-build the A-Z letter→index map (direct matches first, then related).
                       final Map<String, int> letterIndex = {};
                       for (int i = 0; i < filtered.length; i++) {
                         final first = (filtered[i]['name'] ?? '').toString().toUpperCase();
@@ -639,6 +751,13 @@ class _ShopScreenState extends State<ShopScreen> {
                         final ch = RegExp(r'[A-Z]').hasMatch(first[0]) ? first[0] : '#';
                         letterIndex.putIfAbsent(ch, () => i);
                       }
+                      for (int i = 0; i < related.length; i++) {
+                        final first = (related[i]['name'] ?? '').toString().toUpperCase();
+                        if (first.isEmpty) continue;
+                        final ch = RegExp(r'[A-Z]').hasMatch(first[0]) ? first[0] : '#';
+                        letterIndex.putIfAbsent(ch, () => relatedOffset + i);
+                      }
+
                       return Stack(
                         children: [
                           RefreshIndicator(
@@ -646,9 +765,37 @@ class _ShopScreenState extends State<ShopScreen> {
                             color: AppColors.primary,
                             child: ListView.builder(
                               controller: _scrollController,
-                              itemCount: filtered.length,
+                              itemCount: totalItems,
                               itemBuilder: (context, i) {
-                                final p = filtered[i];
+                                // Direct match product
+                                if (i < filtered.length) {
+                                  final p = filtered[i];
+                                  return _ProductCard(
+                                    product: p,
+                                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                                        builder: (_) => ProductDetailScreenDB(product: p))),
+                                  );
+                                }
+                                // "Related Products" section header
+                                if (i == headerIndex && hasRelated) {
+                                  final label = filtered.isEmpty
+                                      ? 'Related Products (no direct matches)'
+                                      : 'Related Products';
+                                  return Padding(
+                                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                                    child: Text(
+                                      label,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textSecondary,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                  );
+                                }
+                                // Related product
+                                final p = related[i - relatedOffset];
                                 return _ProductCard(
                                   product: p,
                                   onTap: () => Navigator.push(context, MaterialPageRoute(
