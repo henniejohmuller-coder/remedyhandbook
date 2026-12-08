@@ -717,11 +717,19 @@ class _ProductCard extends StatelessWidget {
             // Small image left
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: imageUrl.isNotEmpty
-                  ? Image.network(imageUrl, width: 60, height: 60,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => _placeholder(isComp))
-                  : _placeholder(isComp),
+              child: SizedBox(
+                width: 60,
+                height: 60,
+                child: imageUrl.isNotEmpty
+                    ? Image.network(
+                        imageUrl,
+                        fit: BoxFit.contain,
+                        alignment: Alignment.center,
+                        errorBuilder: (_, __, ___) =>
+                            _placeholder(isComp),
+                      )
+                    : _placeholder(isComp),
+              ),
             ),
             const SizedBox(width: 12),
             // Info - centre
