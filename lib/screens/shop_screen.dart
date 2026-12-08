@@ -270,7 +270,9 @@ class _ShopScreenState extends State<ShopScreen> {
         if (ri != -1 && rj != -1) return ri.compareTo(rj);
         if (ri != -1) return -1;
         if (rj != -1) return 1;
-        return 0;
+        // Alphabetical A–Z for all non-featured results
+        return (a['name'] ?? '').toString().toLowerCase()
+            .compareTo((b['name'] ?? '').toString().toLowerCase());
       });
   }
 
