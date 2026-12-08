@@ -194,21 +194,8 @@ class _ShopScreenState extends State<ShopScreen> {
       if (!mounted) return;
       final catList = data.map((p) => (p['product_type'] ?? '').toString().trim()).where((c) => c.isNotEmpty).toSet().toList()..sort();
       final brandList = data.map((p) => (p['brand'] ?? '').toString().trim()).where((b) => b.isNotEmpty).toSet().toList()..sort();
-      // Precompute normalised fields once on load so _bestTier() is fast.
-      final List<Map<String, dynamic>> enriched = data.map((p) {
-        final m = Map<String, dynamic>.from(p);
-        m['_normName']  = _normalizeSearch(p['name']);
-        m['_normDesc']  = _normalizeSearch(p['description']);
-        m['_normHerb']  = _normalizeSearch(p['primary_herb']);
-        m['_normCons']  = _normalizeSearch(p['main_constituent']);
-        m['_normBrand'] = _normalizeSearch(p['brand']);
-        m['_normType']  = _normalizeSearch(p['product_type']);
-        m['_normSku']   = _normalizeSearch(p['sku']);
-        return m;
-      }).toList();
-
       setState(() {
-        _products          = enriched;
+        _products          = data;
         _featuredProductIds = featuredIds;
         _catOptions        = ['All', ...catList];
         _brandOptions      = ['All', ...brandList];
@@ -220,99 +207,35 @@ class _ShopScreenState extends State<ShopScreen> {
     }
   }
 
-  // ── Search normalisation & token matching ────────────────────────────────
+  // ── Search ────────────────────────────────────────────────────────────────
 
-  /// Normalise a field value or search query to lowercase tokens:
-  /// · µ / μ  → 'u'
-  /// · "1000 mcg" → "1000mcg"  (number + space + unit collapsed)
-  /// · all non-alphanumeric chars → space
-  /// · duplicate spaces removed
-  static String _normalizeSearch(dynamic value) {
-    return (value ?? '')
-        .toString()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[µμ]'), 'u')
-        // Collapse number + space + unit: "1000 mcg" → "1000mcg"
-        .replaceAllMapped(
-          RegExp(r'(\d)\s+(mcg|mg|ml|iu|ug)\b', caseSensitive: false),
-          (m) => '${m[1]}${m[2]}',
-        )
-        // Join letter-digit and digit-letter hyphens so product codes survive:
-        //   "B-12" → "b12",  "Q-10" → "q10",  "5-HTP" → "5htp"
-        // Letter-letter hyphens ("anti-hangover") stay as separate words.
-        .replaceAllMapped(RegExp(r'([a-z])[-_]([0-9])'), (m) => '${m[1]}${m[2]}')
-        .replaceAllMapped(RegExp(r'([0-9])[-_]([a-z0-9])'), (m) => '${m[1]}${m[2]}')
-        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+  /// Normalise: lowercase, µ→u, merge number+unit, join letter-digit hyphens
+  /// (B-12→b12, Q-10→q10, 5-HTP→5htp), then all punctuation → space.
+  static String _norm(String v) => v
+      .toLowerCase()
+      .replaceAll(RegExp(r'[µμ]'), 'u')
+      .replaceAllMapped(RegExp(r'(\d)\s*(mcg|mg|ml|iu|ug)\b'), (m) => '${m[1]}${m[2]}')
+      .replaceAllMapped(RegExp(r'([a-z])[_-]([0-9])'), (m) => '${m[1]}${m[2]}')
+      .replaceAllMapped(RegExp(r'([0-9])[_-]([a-z0-9])'), (m) => '${m[1]}${m[2]}')
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim();
+
+  /// True if [normTerm] occurs in [normField].
+  /// · Pure-alpha terms: simple substring OK (methyl → methylcobalamin ✓).
+  /// · Terms with digits: whole-word match only (b1 ≠ b12 ✓).
+  static bool _wordMatch(String normField, String normTerm) {
+    if (!normField.contains(normTerm)) return false;
+    if (!RegExp(r'[0-9]').hasMatch(normTerm)) return true;
+    return RegExp('(?:^| )${RegExp.escape(normTerm)}(?= |\$)').hasMatch(normField);
   }
 
-  /// True if [query] matches [token]:
-  /// · exact match always passes.
-  /// · numeric terms or single chars must match exactly
-  ///   (prevents "b1" matching "b12", "1000mcg" matching "5000mcg").
-  /// · otherwise prefix match is allowed ("methyl" → "methylcobalamin").
-  static bool _matchesToken(String query, String token) {
-    if (query == token) return true;
-    if (RegExp(r'\d').hasMatch(query) || query.length == 1) return false;
-    return token.startsWith(query);
-  }
-
-  /// True if every word in [group] matches at least one token in [normText].
-  /// [normText] must already be normalised via _normalizeSearch.
-  static bool _matchesGroupNorm(List<String> group, String normText) {
-    if (normText.isEmpty) return false;
-    final tokens = normText.split(' ').where((t) => t.isNotEmpty).toList();
-    return group.every((word) => tokens.any((tok) => _matchesToken(word, tok)));
-  }
-
-  /// Comma/semicolon-separated OR groups; each group is a list of AND tokens.
-  List<List<String>> get _searchGroups => _search
+  /// Parse search string into OR groups of AND tokens.
+  /// "B12 Methyl, Folate" → [["b12","methyl"], ["folate"]]
+  List<List<String>> _parseGroups(String raw) => raw
       .split(RegExp(r'[,;]'))
-      .map((g) => _normalizeSearch(g))
-      .where((g) => g.isNotEmpty)
-      .map((g) => g.split(' ').where((w) => w.isNotEmpty).toList())
+      .map((g) => _norm(g).split(' ').where((w) => w.isNotEmpty).toList())
       .where((g) => g.isNotEmpty)
       .toList();
-
-  // ── Relevance tiers ───────────────────────────────────────────────────────
-
-  /// Best relevance tier (1 = best) across all OR groups, or 99 if no match.
-  /// 1  exact name | 2  all words in name | 3  name+sku+constituents+herb
-  /// 4  herb+constituent only | 5  brand+category | 6  description only
-  int _bestTier(List<List<String>> groups, Map<String, dynamic> p) {
-    final nName  = (p['_normName']  ?? '') as String;
-    final nSku   = (p['_normSku']   ?? '') as String;
-    final nHerb  = (p['_normHerb']  ?? '') as String;
-    final nCons  = (p['_normCons']  ?? '') as String;
-    final nBrand = (p['_normBrand'] ?? '') as String;
-    final nType  = (p['_normType']  ?? '') as String;
-    final nDesc  = (p['_normDesc']  ?? '') as String;
-
-    int best = 99;
-    for (final group in groups) {
-      final groupStr = group.join(' ');
-      int tier;
-      if (nName == groupStr) {
-        tier = 1;
-      } else if (_matchesGroupNorm(group, nName)) {
-        tier = 2;
-      } else if (_matchesGroupNorm(group, '$nName $nSku $nCons $nHerb')) {
-        tier = 3;
-      } else if (_matchesGroupNorm(group, '$nCons $nHerb')) {
-        tier = 4;
-      } else if (_matchesGroupNorm(group, '$nBrand $nType')) {
-        tier = 5;
-      } else if (_matchesGroupNorm(group, nDesc)) {
-        tier = 6;
-      } else {
-        tier = 99;
-      }
-      if (tier < best) best = tier;
-      if (best == 1) break;
-    }
-    return best;
-  }
 
   // ── Filter helpers ────────────────────────────────────────────────────────
 
@@ -342,11 +265,11 @@ class _ShopScreenState extends State<ShopScreen> {
 
   // ── Filtered lists ────────────────────────────────────────────────────────
 
-  /// Direct matches: tiers 1–5 (name / sku / ingredients / herb / brand).
+  /// Direct matches: name / SKU / herb / constituent / brand / category.
   /// When browsing (no search), returns all filter-passing products in
   /// featured-first order.
   List<Map<String, dynamic>> get _filtered {
-    final groups = _searchGroups;
+    final groups = _parseGroups(_search);
     final candidates = _products.where(_passesFilters).toList();
 
     if (groups.isEmpty) {
@@ -359,39 +282,52 @@ class _ShopScreenState extends State<ShopScreen> {
         if (ri != -1 && rj != -1) return ri.compareTo(rj);
         if (ri != -1) return -1;
         if (rj != -1) return 1;
-        return (a['_normName'] ?? '').toString()
-            .compareTo((b['_normName'] ?? '').toString());
+        return _norm((a['name'] ?? '').toString())
+            .compareTo(_norm((b['name'] ?? '').toString()));
       });
     }
 
-    // Compute tier for each candidate once, then filter and sort.
-    final Map<Object?, int> tierOf = {
-      for (final p in candidates) p['id']: _bestTier(groups, p),
-    };
+    // Filter: any OR group whose every AND term matches the product's fields
+    final direct = candidates.where((p) {
+      final hay = _norm([
+        p['name'], p['sku'], p['primary_herb'],
+        p['main_constituent'], p['brand'], p['product_type'],
+      ].map((v) => (v ?? '').toString()).join(' '));
+      return groups.any((group) => group.every((term) => _wordMatch(hay, term)));
+    }).toList();
 
-    return candidates
-        .where((p) => (tierOf[p['id']] ?? 99) <= 5)
-        .toList()
-      ..sort((a, b) {
-        final ta = tierOf[a['id']] ?? 99;
-        final tb = tierOf[b['id']] ?? 99;
-        if (ta != tb) return ta.compareTo(tb);
-        return (a['_normName'] ?? '').toString()
-            .compareTo((b['_normName'] ?? '').toString());
-      });
+    // Sort: name matches first, then A–Z within each tier
+    direct.sort((a, b) {
+      final an = _norm((a['name'] ?? '').toString());
+      final bn = _norm((b['name'] ?? '').toString());
+      final aInName = groups.any((g) => g.every((t) => _wordMatch(an, t)));
+      final bInName = groups.any((g) => g.every((t) => _wordMatch(bn, t)));
+      if (aInName != bInName) return aInName ? -1 : 1;
+      return an.compareTo(bn);
+    });
+
+    return direct;
   }
 
-  /// Description-only matches (tier 6) — shown in "Related Products" section.
+  /// Products matching only in description — shown as "Related Products".
   List<Map<String, dynamic>> get _filteredRelated {
-    final groups = _searchGroups;
+    final groups = _parseGroups(_search);
     if (groups.isEmpty) return [];
-    return _products
-        .where(_passesFilters)
-        .where((p) => _bestTier(groups, p) == 6)
-        .toList()
+
+    return _products.where(_passesFilters).where((p) {
+      // Must NOT already match in direct fields
+      final directHay = _norm([
+        p['name'], p['sku'], p['primary_herb'],
+        p['main_constituent'], p['brand'], p['product_type'],
+      ].map((v) => (v ?? '').toString()).join(' '));
+      if (groups.any((g) => g.every((t) => _wordMatch(directHay, t)))) return false;
+      // Must match in description
+      final desc = _norm((p['description'] ?? '').toString());
+      return groups.any((g) => g.every((t) => _wordMatch(desc, t)));
+    }).toList()
       ..sort((a, b) =>
-          (a['_normName'] ?? '').toString()
-              .compareTo((b['_normName'] ?? '').toString()));
+          _norm((a['name'] ?? '').toString())
+              .compareTo(_norm((b['name'] ?? '').toString())));
   }
 
   int get _totalTaxCount => _taxSkus == null
