@@ -239,11 +239,15 @@ class _ShopScreenState extends State<ShopScreen> {
         ].join(' ').toLowerCase();
         matchSearch = terms.any((term) {
           if (haystack.contains(term)) return true;
-          // Word-level fallback: tokenise on whitespace and punctuation
-          final words = term.split(RegExp(r'[\s\(\)\[\],;]+'))
+          // Word-level fallback: tokenise on whitespace and punctuation,
+          // then require ALL words to appear (AND logic).
+          // This means "b12" shows all B12 products; "b12 methyl" shows
+          // only products containing both "b12" AND "methyl".
+          final words = term.split(RegExp(r'[\s\(\)\[\]/\-,;]+'))
               .where((w) => w.length > 1)
               .toList();
-          return words.isNotEmpty && words.any((w) => haystack.contains(w));
+          if (words.isEmpty) return false;
+          return words.every((w) => haystack.contains(w));
         });
       }
 
