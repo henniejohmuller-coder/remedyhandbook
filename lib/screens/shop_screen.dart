@@ -232,10 +232,16 @@ class _ShopScreenState extends State<ShopScreen> {
         .toString()
         .toLowerCase()
         .replaceAll(RegExp(r'[µμ]'), 'u')
+        // Collapse number + space + unit: "1000 mcg" → "1000mcg"
         .replaceAllMapped(
           RegExp(r'(\d)\s+(mcg|mg|ml|iu|ug)\b', caseSensitive: false),
           (m) => '${m[1]}${m[2]}',
         )
+        // Join letter-digit and digit-letter hyphens so product codes survive:
+        //   "B-12" → "b12",  "Q-10" → "q10",  "5-HTP" → "5htp"
+        // Letter-letter hyphens ("anti-hangover") stay as separate words.
+        .replaceAllMapped(RegExp(r'([a-z])[-_]([0-9])'), (m) => '${m[1]}${m[2]}')
+        .replaceAllMapped(RegExp(r'([0-9])[-_]([a-z0-9])'), (m) => '${m[1]}${m[2]}')
         .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
