@@ -196,8 +196,8 @@ class _ShopScreenState extends State<ShopScreen> {
       if (!mounted) return;
       final catList = data.map((p) => (p['product_type'] ?? '').toString().trim()).where((c) => c.isNotEmpty).toSet().toList()..sort();
       final brandList = data.map((p) => (p['brand'] ?? '').toString().trim()).where((b) => b.isNotEmpty).toSet().toList()..sort();
-      // Normalise the search text once, here, while the spinner is showing
-      // (about 0.1 s) so typing in the search box is instant afterwards.
+      // Normalise every product's search text once, here, while the spinner
+      // is showing, so typing in the search box never has to redo that work.
       final index = <String, _SearchRow>{
         for (final p in data) '${p['id']}': _SearchRow(p),
       };
