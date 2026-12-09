@@ -1,3 +1,14 @@
+# SAFETY: this script publishes to the LIVE site (remedyhandbook.com), so it only
+# runs from the 'main' branch. To try any other branch without touching the live
+# site, run:  .\deploy_preview.ps1
+$currentBranch = (git rev-parse --abbrev-ref HEAD 2>$null)
+if ($currentBranch -ne 'main') {
+    if ([string]::IsNullOrWhiteSpace($currentBranch)) { $currentBranch = '(unknown)' }
+    Write-Host "STOP: deploy_web.ps1 publishes to the LIVE site and you are on branch '$currentBranch', not 'main'." -ForegroundColor Red
+    Write-Host "To test this branch without touching the live site, run: .\deploy_preview.ps1" -ForegroundColor Yellow
+    exit 1
+}
+
 Write-Host "Building web app..." -ForegroundColor Yellow
 flutter build web --release --no-tree-shake-icons --pwa-strategy=none
 
