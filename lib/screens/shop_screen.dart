@@ -51,6 +51,8 @@ class _ShopScreenState extends State<ShopScreen> {
   List<String> _featuredProductIds = [];
   bool _showFeaturedOnly = false;
   List<Map<String, dynamic>> _products = [];
+  // Pre-normalised search text per product id (rebuilt whenever products load)
+  Map<String, _SearchRow> _index = {};
   List<String> _catOptions   = ['All'];
   List<String> _brandOptions = ['All'];
   bool _loading = true;
@@ -173,7 +175,7 @@ class _ShopScreenState extends State<ShopScreen> {
     if (!mounted) return;
     setState(() => _loading = true);
     try {
-      final data = await SupabaseService.getProducts();
+      final data = await _fetchAllProducts();
 
       // Load featured product IDs for this taxonomy (if coming from Find)
       List<String> featuredIds = [];
@@ -194,8 +196,14 @@ class _ShopScreenState extends State<ShopScreen> {
       if (!mounted) return;
       final catList = data.map((p) => (p['product_type'] ?? '').toString().trim()).where((c) => c.isNotEmpty).toSet().toList()..sort();
       final brandList = data.map((p) => (p['brand'] ?? '').toString().trim()).where((b) => b.isNotEmpty).toSet().toList()..sort();
+      // Normalise the search text once, here, while the spinner is showing
+      // (about 0.1 s) so typing in the search box is instant afterwards.
+      final index = <String, _SearchRow>{
+        for (final p in data) '${p['id']}': _SearchRow(p),
+      };
       setState(() {
         _products          = data;
+        _index             = index;
         _featuredProductIds = featuredIds;
         _catOptions        = ['All', ...catList];
         _brandOptions      = ['All', ...brandList];
@@ -207,35 +215,36 @@ class _ShopScreenState extends State<ShopScreen> {
     }
   }
 
-  // ── Search ────────────────────────────────────────────────────────────────
+  // -- Loading all products -------------------------------------------------
 
-  /// Normalise: lowercase, µ→u, merge number+unit, join letter-digit hyphens
-  /// (B-12→b12, Q-10→q10, 5-HTP→5htp), then all punctuation → space.
-  static String _norm(String v) => v
-      .toLowerCase()
-      .replaceAll(RegExp(r'[µμ]'), 'u')
-      .replaceAllMapped(RegExp(r'(\d)\s*(mcg|mg|ml|iu|ug)\b'), (m) => '${m[1]}${m[2]}')
-      .replaceAllMapped(RegExp(r'([a-z])[_-]([0-9])'), (m) => '${m[1]}${m[2]}')
-      .replaceAllMapped(RegExp(r'([0-9])[_-]([a-z0-9])'), (m) => '${m[1]}${m[2]}')
-      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-      .trim();
-
-  /// True if [normTerm] occurs in [normField].
-  /// · Pure-alpha terms: simple substring OK (methyl → methylcobalamin ✓).
-  /// · Terms with digits: whole-word match only (b1 ≠ b12 ✓).
-  static bool _wordMatch(String normField, String normTerm) {
-    if (!normField.contains(normTerm)) return false;
-    if (!RegExp(r'[0-9]').hasMatch(normTerm)) return true;
-    return RegExp('(?:^| )${RegExp.escape(normTerm)}(?= |\$)').hasMatch(normField);
+  /// Loads every active product.
+  ///
+  /// Supabase never returns more than 1000 rows per request, however many are
+  /// asked for. Asking for 3000 and stopping when "fewer than 3000 came back"
+  /// therefore stopped after the first 1000 and silently dropped the rest of
+  /// the catalogue (everything after "Eucalyptus - 22ml"). So: keep asking for
+  /// the next page until one comes back empty.
+  Future<List<Map<String, dynamic>>> _fetchAllProducts() async {
+    const pageSize = 1000;
+    final all = <Map<String, dynamic>>[];
+    for (var i = 0; i < 50; i++) { // 50 pages is only a safety stop
+      final page = await SupabaseService.supabase
+          .from('products')
+          .select()
+          .eq('active', true)
+          .order('name', ascending: true)
+          .order('id', ascending: true) // keeps page boundaries stable
+          .range(all.length, all.length + pageSize - 1);
+      final rows = List<Map<String, dynamic>>.from(page);
+      if (rows.isEmpty) break;
+      all.addAll(rows);
+    }
+    return all;
   }
 
-  /// Parse search string into OR groups of AND tokens.
-  /// "B12 Methyl, Folate" → [["b12","methyl"], ["folate"]]
-  List<List<String>> _parseGroups(String raw) => raw
-      .split(RegExp(r'[,;]'))
-      .map((g) => _norm(g).split(' ').where((w) => w.isNotEmpty).toList())
-      .where((g) => g.isNotEmpty)
-      .toList();
+  /// The pre-normalised search text for [p] (built once, when products load).
+  _SearchRow _rowOf(Map<String, dynamic> p) =>
+      _index.putIfAbsent('${p['id']}', () => _SearchRow(p));
 
   // ── Filter helpers ────────────────────────────────────────────────────────
 
@@ -263,71 +272,45 @@ class _ShopScreenState extends State<ShopScreen> {
     return true;
   }
 
-  // ── Filtered lists ────────────────────────────────────────────────────────
+  // -- Search results: the two tiers ----------------------------------------
+  // The rules are written out above _norm() at the bottom of this file.
 
-  /// Direct matches: name / SKU / herb / constituent / brand / category.
-  /// When browsing (no search), returns all filter-passing products in
-  /// featured-first order.
-  List<Map<String, dynamic>> get _filtered {
-    final groups = _parseGroups(_search);
+  _Results get _results {
+    final groups = _compile(_search);
     final candidates = _products.where(_passesFilters).toList();
+    int byName(Map<String, dynamic> a, Map<String, dynamic> b) =>
+        _rowOf(a).sortKey.compareTo(_rowOf(b).sortKey);
 
     if (groups.isEmpty) {
-      // Browsing: featured products first, then A–Z
-      return candidates..sort((a, b) {
-        final idA = (a['id'] ?? '').toString();
-        final idB = (b['id'] ?? '').toString();
-        final ri = _featuredProductIds.indexOf(idA);
-        final rj = _featuredProductIds.indexOf(idB);
+      // Browsing: top picks first (in their set order), then A-Z.
+      candidates.sort((a, b) {
+        final ri = _featuredProductIds.indexOf((a['id'] ?? '').toString());
+        final rj = _featuredProductIds.indexOf((b['id'] ?? '').toString());
         if (ri != -1 && rj != -1) return ri.compareTo(rj);
         if (ri != -1) return -1;
         if (rj != -1) return 1;
-        return _norm((a['name'] ?? '').toString())
-            .compareTo(_norm((b['name'] ?? '').toString()));
+        return byName(a, b);
       });
+      return _Results(candidates, const []);
     }
 
-    // Filter: any OR group whose every AND term matches the product's fields
-    final direct = candidates.where((p) {
-      final hay = _norm([
-        p['name'], p['sku'], p['primary_herb'],
-        p['main_constituent'], p['brand'], p['product_type'],
-      ].map((v) => (v ?? '').toString()).join(' '));
-      return groups.any((group) => group.every((term) => _wordMatch(hay, term)));
-    }).toList();
-
-    // Sort: name matches first, then A–Z within each tier
-    direct.sort((a, b) {
-      final an = _norm((a['name'] ?? '').toString());
-      final bn = _norm((b['name'] ?? '').toString());
-      final aInName = groups.any((g) => g.every((t) => _wordMatch(an, t)));
-      final bInName = groups.any((g) => g.every((t) => _wordMatch(bn, t)));
-      if (aInName != bInName) return aInName ? -1 : 1;
-      return an.compareTo(bn);
-    });
-
-    return direct;
-  }
-
-  /// Products matching only in description — shown as "Related Products".
-  List<Map<String, dynamic>> get _filteredRelated {
-    final groups = _parseGroups(_search);
-    if (groups.isEmpty) return [];
-
-    return _products.where(_passesFilters).where((p) {
-      // Must NOT already match in direct fields
-      final directHay = _norm([
-        p['name'], p['sku'], p['primary_herb'],
-        p['main_constituent'], p['brand'], p['product_type'],
-      ].map((v) => (v ?? '').toString()).join(' '));
-      if (groups.any((g) => g.every((t) => _wordMatch(directHay, t)))) return false;
-      // Must match in description
-      final desc = _norm((p['description'] ?? '').toString());
-      return groups.any((g) => g.every((t) => _wordMatch(desc, t)));
-    }).toList()
-      ..sort((a, b) =>
-          _norm((a['name'] ?? '').toString())
-              .compareTo(_norm((b['name'] ?? '').toString())));
+    final inName = <Map<String, dynamic>>[];  // tier 1: keywords in the name
+    final inOther = <Map<String, dynamic>>[]; // tier 1: SKU / herb / brand / ...
+    final related = <Map<String, dynamic>>[]; // tier 2: needs the description
+    for (final p in candidates) {
+      final row = _rowOf(p);
+      if (_matchesAny(groups, row.name)) {
+        inName.add(p);
+      } else if (_matchesAny(groups, row.direct)) {
+        inOther.add(p);
+      } else if (_matchesAny(groups, row.all)) {
+        related.add(p);
+      }
+    }
+    inName.sort(byName);
+    inOther.sort(byName);
+    related.sort(byName);
+    return _Results([...inName, ...inOther], related);
   }
 
   int get _totalTaxCount => _taxSkus == null
@@ -647,8 +630,9 @@ class _ShopScreenState extends State<ShopScreen> {
                   ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
                   : Builder(builder: (context) {
                       // Compute once per build — avoids redundant scans of 2,800 products.
-                      final filtered = _filtered;
-                      final related  = _filteredRelated;
+                      final results  = _results;
+                      final filtered = results.direct;  // tier 1
+                      final related  = results.related; // tier 2
 
                       if (filtered.isEmpty && related.isEmpty) {
                         final noProductsAtAll = _products.isEmpty;
@@ -965,4 +949,101 @@ class _DiscountStamp extends StatelessWidget {
       ),
     );
   }
+}
+
+// -- Search -----------------------------------------------------------------
+//
+// How the Shop search works
+//   Type any keywords, in any order. A comma or semicolon starts an
+//   alternative: "b12 methyl, folate" means (b12 AND methyl) OR (folate).
+//   The Brand / Type boxes then narrow whatever the keywords found.
+//
+//   Tier 1  Every keyword is found in the product's name, SKU, herb,
+//           constituent, brand or type. Products with all the keywords in the
+//           NAME come first, then the rest, each A-Z.
+//   Tier 2  Not in tier 1, but every keyword is found once the description is
+//           included. Shown below, under "Related Products".
+//
+//   A word with a digit, or of only 1-2 letters, must match a whole word, so
+//   "b1" never finds "b12" and "c" never finds every "...Caps". Longer words
+//   match anywhere inside a word ("methyl" finds "methylcobalamin").
+
+/// Lower-cases and flattens text for matching:
+///   "1000 mcg" -> "1000mcg", "B-12" -> "b12" (a letter-hyphen-digit is one
+///   product code), and every other run of non-letters/digits -> one space.
+String _norm(String v) => v
+    .toLowerCase()
+    .replaceAll(RegExp('[\u00B5\u03BC]'), 'u') // micro sign / Greek mu -> u
+    .replaceAllMapped(RegExp(r'(\d)\s*(mcg|mg|ml|iu|ug)\b'), (m) => '${m[1]}${m[2]}')
+    .replaceAllMapped(RegExp(r'([a-z])[_-]([0-9])'), (m) => '${m[1]}${m[2]}')
+    .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+    .trim();
+
+/// [_norm], plus (when the text has hyphens) the hyphen-free spelling too, so
+/// "5-HTP" is also found by "5htp" and "Co-Q10" by "coq10".
+String _indexText(String v) {
+  final spaced = _norm(v);
+  final glued = _norm(v.replaceAll(RegExp(r'[_-]'), ''));
+  return glued == spaced ? spaced : '$spaced $glued';
+}
+
+/// The test for one search word against normalised text (rules above).
+bool Function(String) _termTest(String term) {
+  final wholeWord = RegExp(r'[0-9]').hasMatch(term) || term.length < 3;
+  if (!wholeWord) return (text) => text.contains(term);
+  final re = RegExp('(?:^| )${RegExp.escape(term)}(?= |\$)');
+  return re.hasMatch;
+}
+
+/// "b12 methyl, folate" -> [[b12, methyl], [folate]]: the outer list holds the
+/// comma-separated alternatives, each inner list the words that must all match.
+/// A hyphenated query also tries its hyphen-free spelling, so "5-htp" finds
+/// names written "5HTP" as well.
+List<List<bool Function(String)>> _compile(String raw) {
+  List<bool Function(String)> tests(String s) =>
+      _norm(s).split(' ').where((w) => w.isNotEmpty).map(_termTest).toList();
+  final groups = <List<bool Function(String)>>[];
+  for (final part in raw.split(RegExp(r'[,;]'))) {
+    final words = tests(part);
+    if (words.isEmpty) continue;
+    groups.add(words);
+    final glued = part.replaceAll(RegExp(r'[_-]'), '');
+    if (_norm(glued) != _norm(part)) groups.add(tests(glued));
+  }
+  return groups;
+}
+
+bool _matchesAny(List<List<bool Function(String)>> groups, String text) =>
+    groups.any((g) => g.every((test) => test(text)));
+
+/// One product's searchable text, normalised once when the products load so
+/// typing in the search box never has to re-normalise 2,800 products.
+class _SearchRow {
+  _SearchRow._(this.sortKey, this.name, this.direct, this.all);
+
+  factory _SearchRow(Map<String, dynamic> p) {
+    String t(String key) => (p[key] ?? '').toString();
+    final direct = _indexText([
+      t('name'), t('sku'), t('primary_herb'),
+      t('main_constituent'), t('brand'), t('product_type'),
+    ].join(' '));
+    return _SearchRow._(
+      _norm(t('name')),
+      _indexText(t('name')),
+      direct,
+      '$direct ${_norm(t('description'))}',
+    );
+  }
+
+  final String sortKey; // normalised name, for A-Z ordering
+  final String name;    // name only
+  final String direct;  // name + SKU + herb + constituent + brand + type
+  final String all;     // direct + description
+}
+
+/// The two tiers of a search (see "How the Shop search works" above).
+class _Results {
+  const _Results(this.direct, this.related);
+  final List<Map<String, dynamic>> direct;  // tier 1
+  final List<Map<String, dynamic>> related; // tier 2
 }
