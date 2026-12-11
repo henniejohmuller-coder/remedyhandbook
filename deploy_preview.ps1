@@ -68,6 +68,7 @@ if ($LASTEXITCODE -ne 0) { Stop-Script "The Flutter build failed (exit code $LAS
 
 # Same list of required files that deploy_web.ps1 checks.
 $required = @(
+    'build/web/main.dart.js',
     'build/web/index.html',
     'build/web/flutter_bootstrap.js',
     'build/web/manifest.json',

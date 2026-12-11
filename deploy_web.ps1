@@ -11,8 +11,17 @@ if ($currentBranch -ne 'main') {
 
 Write-Host "Building web app..." -ForegroundColor Yellow
 flutter build web --release --no-tree-shake-icons --pwa-strategy=none
+# A failed build can leave a half-built build\web folder behind. Never publish it.
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "STOP: the Flutter build failed (exit code $LASTEXITCODE). Nothing was published." -ForegroundColor Red
+    exit 1
+}
 
 # Validate that key build outputs exist before post-processing
+if (-not (Test-Path "build\web\main.dart.js")) {
+    Write-Error "Build failed: build\web\main.dart.js not found"
+    exit 1
+}
 if (-not (Test-Path "build\web\index.html")) {
     Write-Error "Build failed: build\web\index.html not found"
     exit 1
@@ -59,4 +68,8 @@ Set-Content "build\web\index.html" $index
 
 Write-Host "Deploying to Firebase..." -ForegroundColor Yellow
 firebase deploy
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "STOP: the Firebase deploy failed (exit code $LASTEXITCODE)." -ForegroundColor Red
+    exit 1
+}
 Write-Host "Done! Version: $ts" -ForegroundColor Green
