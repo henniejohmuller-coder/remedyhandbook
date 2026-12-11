@@ -158,6 +158,84 @@ class _RecipesScreenState extends State<RecipesScreen>
     super.dispose();
   }
 
+  // ── A–Z bar ───────────────────────────────────────────────────────────────
+  // The list only builds the cards near the screen, and the cards differ in
+  // height (long names and extra badges wrap), so where a letter starts cannot
+  // be worked out from a fixed card height. Every card gets a key instead.
+  // A tap moves the list close to the wanted card, repeats using the real card
+  // heights until that card has been built, then slides it to the top edge.
+  final Map<int, GlobalKey> _cardKeys = {};
+  int _letterJump = 0; // changes on every tap, so an older jump stops itself
+
+  GlobalKey _cardKey(int index) =>
+      _cardKeys.putIfAbsent(index, () => GlobalKey());
+
+  void _scrollToRemedy(int index) {
+    if (!_scrollController.hasClients) return;
+    final int jump = ++_letterJump;
+    if (index <= 0) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+      return;
+    }
+    _stepToRemedy(index, jump, 0);
+  }
+
+  void _stepToRemedy(int index, int jump, int attempt) {
+    if (!mounted || jump != _letterJump || !_scrollController.hasClients) return;
+
+    // The wanted card has been built (on screen or just beside it):
+    // slide it to the top edge.
+    final BuildContext? wanted = _cardKeys[index]?.currentContext;
+    if (wanted != null) {
+      Scrollable.ensureVisible(
+        wanted,
+        alignment: 0.0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+      return;
+    }
+    if (attempt >= 10) return;
+
+    // Which cards are built right now, and how tall are they?
+    int first = -1;
+    int count = 0;
+    double total = 0;
+    for (final MapEntry<int, GlobalKey> e in _cardKeys.entries) {
+      final double? h = e.value.currentContext?.size?.height;
+      if (h == null) continue;
+      if (first < 0 || e.key < first) first = e.key;
+      total += h;
+      count++;
+    }
+
+    void lookAgainAfterNextFrame() {
+      WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _stepToRemedy(index, jump, attempt + 1));
+    }
+
+    if (count == 0) {
+      lookAgainAfterNextFrame();
+      return;
+    }
+
+    // Move by the number of cards still in between, using their average height.
+    // The first built card sits in the spare area above the screen, so the card
+    // at the top edge is about the second one.
+    final ScrollPosition pos = _scrollController.position;
+    final int atTop = first == 0 ? 0 : first + 1;
+    final double goal = (pos.pixels + (index - atTop) * (total / count))
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+        .toDouble();
+    if ((goal - pos.pixels).abs() < 1) return;
+    _scrollController.jumpTo(goal);
+    lookAgainAfterNextFrame();
+  }
+
   Future<void> _runPulse() async {
     for (int i = 0; i < 2; i++) {
       if (!mounted) return;
@@ -689,6 +767,7 @@ class _RecipesScreenState extends State<RecipesScreen>
                                     (context, i) {
                                       final remedy = _filtered[i];
                                       return Padding(
+                                        key: _cardKey(i),
                                         padding: const EdgeInsets.only(bottom: 12),
                                         child: _RemedyCardDB(
                                           remedy: remedy,
@@ -735,13 +814,7 @@ class _RecipesScreenState extends State<RecipesScreen>
                                       if (letter == '#') return name.isNotEmpty && !RegExp(r'[A-Z]').hasMatch(name[0]);
                                       return name.startsWith(letter);
                                     });
-                                    if (idx >= 0) {
-                                      _scrollController.animateTo(
-                                        idx * 180.0,
-                                        duration: const Duration(milliseconds: 300),
-                                        curve: Curves.easeOut,
-                                      );
-                                    }
+                                    if (idx >= 0) _scrollToRemedy(idx);
                                   },
                                   child: Center(
                                     child: Text(
