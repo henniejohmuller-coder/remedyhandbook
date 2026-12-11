@@ -140,6 +140,10 @@ class _RecipesScreenState extends State<RecipesScreen>
   // Junction table: remedy_id → list of extra filter groups
   Map<String, List<Map<String, dynamic>>> _filterGroupsByRemedyId = {};
   Map<String, Set<String>> _remedyProductIds = {};
+  // True once the product links have been read. Until then (or if reading them
+  // fails) the Buy buttons stay on; afterwards a button is greyed out when the
+  // remedy has no component / remedy product linked.
+  bool _linksLoaded = false;
   // Legacy flat lists (kept for herb/organ/country dropdowns)
   List<String> _organs     = ['All'];
   List<String> _countries  = ['All'];
@@ -311,6 +315,7 @@ class _RecipesScreenState extends State<RecipesScreen>
           '_has_component': false, // filled in by background product load
           '_has_remedy':    false,
         }).toList();
+        _linksLoaded = false;
         // Derive organs/countries/herbs from loaded remedies (no extra queries)
         final orgSet  = remedies.map((r) => (r['organ_name'] ?? '').toString().trim()).where((v) => v.isNotEmpty).toSet();
         final ctrySet = remedies.map((r) => (r['origin']     ?? '').toString().trim()).where((v) => v.isNotEmpty).toSet();
@@ -364,6 +369,7 @@ class _RecipesScreenState extends State<RecipesScreen>
       if (!mounted) return;
       setState(() {
         _remedyProductIds = rpMap;
+        _linksLoaded = true;
         _allRemedies = _allRemedies.map((r) => {
           ...r,
           '_has_component': products.any((p) =>
@@ -822,6 +828,7 @@ class _RecipesScreenState extends State<RecipesScreen>
                                           ).then((_) => _refreshRemediesOnly()),
                                           hasComponent: remedy['_has_component'] == true,
                                           hasRemedy:    remedy['_has_remedy'] == true,
+                                          linksKnown:   _linksLoaded,
                                           onBuyHerb:   () => _goToProduct(context, remedy, true),
                                           onBuyRemedy: () => _goToProduct(context, remedy, false),
                                         ),
@@ -1032,8 +1039,9 @@ class _RemedyCardDB extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onBuyHerb;
   final VoidCallback onBuyRemedy;
-  final bool hasComponent;
-  final bool hasRemedy;
+  final bool hasComponent;   // a component product is linked to this remedy
+  final bool hasRemedy;      // a remedy product is linked to this remedy
+  final bool linksKnown;     // hasComponent / hasRemedy have been worked out
   final List<String> highlightTerms;
 
   const _RemedyCardDB({
@@ -1043,8 +1051,15 @@ class _RemedyCardDB extends StatelessWidget {
     required this.onBuyRemedy,
     this.hasComponent = false,
     this.hasRemedy = false,
+    this.linksKnown = false,
     this.highlightTerms = const <String>[],
   });
+
+  // A switched-off button does nothing at all: without this, a tap on it would
+  // fall through to the card and open the remedy page.
+  Widget _inertIf(bool off, Widget button) => off
+      ? GestureDetector(behavior: HitTestBehavior.opaque, onTap: () {}, child: button)
+      : button;
 
   Widget _buildRatingRow(String label, int stars, {bool showNumber = false, String number = ''}) {
     return Row(children: [
@@ -1070,6 +1085,9 @@ class _RemedyCardDB extends StatelessWidget {
     final votes      = (remedy['total_votes'] ?? 0) as int;
     final difficulty = remedy['difficulty'] ?? '';
     final imageUrl   = remedy['image_url'] ?? '';
+    // Greyed out when nothing is linked to buy (only once the links are known)
+    final canBuyHerb   = !linksKnown || hasComponent;
+    final canBuyRemedy = !linksKnown || hasRemedy;
 
     return GestureDetector(
       onTap: onTap,
@@ -1142,33 +1160,37 @@ class _RemedyCardDB extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
+            // A Buy button is greyed out and cannot be pressed when nothing is
+            // linked to buy. (Only once the links are known: until then both stay on.)
             Row(children: [
               Expanded(
-                child: OutlinedButton(
-                  onPressed: onBuyHerb,
+                child: _inertIf(!canBuyHerb, OutlinedButton(
+                  onPressed: canBuyHerb ? onBuyHerb : null,
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    side: const BorderSide(color: AppColors.dark),
+                    side: BorderSide(color: canBuyHerb ? AppColors.dark : Colors.grey.shade300),
                   ),
                   child: Text('Buy Component',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-                      color: AppColors.dark)),
-                ),
+                      color: canBuyHerb ? AppColors.dark : Colors.grey.shade400)),
+                )),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: ElevatedButton(
-                  onPressed: onBuyRemedy,
+                child: _inertIf(!canBuyRemedy, ElevatedButton(
+                  onPressed: canBuyRemedy ? onBuyRemedy : null,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: AppColors.dark,
+                    disabledBackgroundColor: Colors.grey.shade200,
+                    disabledForegroundColor: Colors.grey.shade400,
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     elevation: 0,
                   ),
                   child: const Text('Buy Remedy', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                ),
+                )),
               ),
             ]),
           ],
