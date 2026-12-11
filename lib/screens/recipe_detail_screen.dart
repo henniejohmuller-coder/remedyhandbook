@@ -764,6 +764,7 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
   String get function_  => _remedy['function'] ?? '';
   String get mechanism  => _remedy['mechanism'] ?? '';
   String get constituent => _remedy['constituent'] ?? '';
+  String get cautions   => (_remedy['cautions'] ?? '').toString().trim();
   String get dosage     => _remedy['dosage'] ?? '';
   String get tip        => _remedy['tip'] ?? '';
   bool   get avoidPregnancy => _remedy['avoid_in_pregnancy'] == true;
@@ -954,6 +955,17 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                           const SizedBox(height: 6),
                           Text(constituent, style: AppTextStyles.body),
                         ],
+                        // Caution
+                        if (cautions.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          const Divider(height: 1),
+                          const SizedBox(height: 12),
+                          const Text('Caution', style: TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w700,
+                            color: AppColors.textSecondary, letterSpacing: 0.5)),
+                          const SizedBox(height: 6),
+                          Text(cautions, style: AppTextStyles.body),
+                        ],
                         // Country of origin
                         if ((_remedy['origin'] ?? '').toString().isNotEmpty) ...[
                           const SizedBox(height: 12),
@@ -969,7 +981,7 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                             Text(_remedy['origin'].toString(), style: AppTextStyles.body),
                           ]),
                         ],
-                        if (function_.isEmpty && mechanism.isEmpty && constituent.isEmpty && (_remedy['origin'] ?? '').toString().isEmpty)
+                        if (function_.isEmpty && mechanism.isEmpty && constituent.isEmpty && cautions.isEmpty && (_remedy['origin'] ?? '').toString().isEmpty)
                           const Text('No overview information available.', style: AppTextStyles.caption),
                       ]),
                     ),
