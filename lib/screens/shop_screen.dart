@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
+import '../widgets/highlighted_text.dart';
 import '../services/supabase_service.dart';
 import 'product_detail_screen.dart';
 
@@ -737,6 +738,9 @@ class _ShopScreenState extends State<ShopScreen> {
                       final results  = _results;
                       final filtered = results.direct;  // tier 1
                       final related  = results.related; // tier 2
+                      // The words typed in the search box, marked in the cards
+                      // and on the product page.
+                      final hl = searchHighlightTerms(_search);
 
                       if (filtered.isEmpty && related.isEmpty) {
                         final noProductsAtAll = _products.isEmpty;
@@ -802,8 +806,9 @@ class _ShopScreenState extends State<ShopScreen> {
                                   final p = filtered[i];
                                   return _ProductCard(
                                     product: p,
+                                    highlightTerms: hl,
                                     onTap: () => Navigator.push(context, MaterialPageRoute(
-                                        builder: (_) => ProductDetailScreenDB(product: p))),
+                                        builder: (_) => ProductDetailScreenDB(product: p, highlightTerms: hl))),
                                   );
                                 }
                                 // "Related Products" section header
@@ -828,8 +833,9 @@ class _ShopScreenState extends State<ShopScreen> {
                                 final p = related[i - relatedOffset];
                                 return _ProductCard(
                                   product: p,
+                                  highlightTerms: hl,
                                   onTap: () => Navigator.push(context, MaterialPageRoute(
-                                      builder: (_) => ProductDetailScreenDB(product: p))),
+                                      builder: (_) => ProductDetailScreenDB(product: p, highlightTerms: hl))),
                                 );
                               },
                             ),
@@ -889,7 +895,12 @@ class _ShopScreenState extends State<ShopScreen> {
 class _ProductCard extends StatelessWidget {
   final Map<String, dynamic> product;
   final VoidCallback onTap;
-  const _ProductCard({required this.product, required this.onTap});
+  final List<String> highlightTerms;
+  const _ProductCard({
+    required this.product,
+    required this.onTap,
+    this.highlightTerms = const <String>[],
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -944,7 +955,9 @@ class _ProductCard extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(name,
+                        child: HighlightedText(
+                            text: name.toString(),
+                            terms: highlightTerms,
                             style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
@@ -969,14 +982,18 @@ class _ProductCard extends StatelessWidget {
                   ),
                   if (category.isNotEmpty || brand.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(
-                      [if (category.isNotEmpty) category, if (brand.isNotEmpty) brand].join(' · '),
+                    HighlightedText(
+                      text: [if (category.isNotEmpty) category, if (brand.isNotEmpty) brand].join(' · '),
+                      terms: highlightTerms,
                       style: AppTextStyles.caption,
                     ),
                   ],
                   if (desc.isNotEmpty) ...[
                     const SizedBox(height: 2),
-                    Text(desc,
+                    HighlightedText(
+                        text: desc.toString(),
+                        terms: highlightTerms,
+                        excerpt: true,
                         style: const TextStyle(
                             fontSize: 11, color: AppColors.textSecondary),
                         maxLines: 1,

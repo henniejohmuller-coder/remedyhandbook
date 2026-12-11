@@ -4,6 +4,7 @@ import '../theme/app_theme.dart';
 import '../services/supabase_service.dart';
 import '../screens/cart_screen.dart';
 import 'navigation_guard.dart';
+import 'highlighted_text.dart';
 
 // Global cart count — call CartBadge.update(count) to refresh
 class CartBadge {
@@ -80,6 +81,7 @@ class YellowAppBar extends StatelessWidget {
   final List<Widget>? actions;
   final bool showBack;
   final VoidCallback? onBack; // custom back handler
+  final List<String> highlightTerms; // search words to mark in title / subtitle
 
   const YellowAppBar({
     super.key,
@@ -88,6 +90,7 @@ class YellowAppBar extends StatelessWidget {
     this.actions,
     this.showBack = false,
     this.onBack,
+    this.highlightTerms = const <String>[],
   });
 
   Future<void> _launchUrl() async {
@@ -120,15 +123,26 @@ class YellowAppBar extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(title, style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.dark,
-                        fontFamily: 'Georgia',
-                      ), softWrap: true),
+                      HighlightedText(
+                        text: title,
+                        terms: highlightTerms,
+                        markColor: Colors.white,
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.dark,
+                          fontFamily: 'Georgia',
+                        ),
+                        softWrap: true,
+                      ),
                       if (subtitle != null)
-                        Text(subtitle!, style: const TextStyle(fontSize: 12, color: AppColors.dark),
-                            softWrap: true),
+                        HighlightedText(
+                          text: subtitle!,
+                          terms: highlightTerms,
+                          markColor: Colors.white,
+                          style: const TextStyle(fontSize: 12, color: AppColors.dark),
+                          softWrap: true,
+                        ),
                       const SizedBox(height: 2),
                       GestureDetector(
                         onTap: _launchUrl,

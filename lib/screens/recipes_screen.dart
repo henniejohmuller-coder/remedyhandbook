@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
+import '../widgets/highlighted_text.dart';
 import '../services/supabase_service.dart';
 import '../models/filter_state.dart';
 import 'category_screen.dart';
@@ -485,6 +486,11 @@ class _RecipesScreenState extends State<RecipesScreen>
     return selectedItems.any((s) => remedyItems.contains(s));
   }
 
+  /// What the user searched for here (pinned words + what is typed), marked
+  /// in the remedy cards and on the remedy page.
+  List<String> get _highlightTerms =>
+      <String>[..._searchTerms, ...searchHighlightTerms(_searchQuery)];
+
   List<Map<String, dynamic>> get _filtered {
     return _allRemedies.where((r) {
       final component   = (r['component'] ?? '').toString().toLowerCase();
@@ -804,9 +810,10 @@ class _RecipesScreenState extends State<RecipesScreen>
                                         padding: const EdgeInsets.only(bottom: 12),
                                         child: _RemedyCardDB(
                                           remedy: remedy,
+                                          highlightTerms: _highlightTerms,
                                           onTap: () => Navigator.push(
                                             context,
-                                            MaterialPageRoute(builder: (_) => RecipeDetailScreenDB(remedy: remedy)),
+                                            MaterialPageRoute(builder: (_) => RecipeDetailScreenDB(remedy: remedy, highlightTerms: _highlightTerms)),
                                           ).then((_) => _refreshRemediesOnly()),
                                           hasComponent: remedy['_has_component'] == true,
                                           hasRemedy:    remedy['_has_remedy'] == true,
@@ -1022,6 +1029,7 @@ class _RemedyCardDB extends StatelessWidget {
   final VoidCallback onBuyRemedy;
   final bool hasComponent;
   final bool hasRemedy;
+  final List<String> highlightTerms;
 
   const _RemedyCardDB({
     required this.remedy,
@@ -1030,6 +1038,7 @@ class _RemedyCardDB extends StatelessWidget {
     required this.onBuyRemedy,
     this.hasComponent = false,
     this.hasRemedy = false,
+    this.highlightTerms = const <String>[],
   });
 
   Widget _buildRatingRow(String label, int stars, {bool showNumber = false, String number = ''}) {
@@ -1070,7 +1079,9 @@ class _RemedyCardDB extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Name always on top - full width so long names wrap freely
-            Text(name,
+            HighlightedText(
+                text: name.toString(),
+                terms: highlightTerms,
                 style: AppTextStyles.heading3,
                 softWrap: true),
             const SizedBox(height: 6),
@@ -1083,7 +1094,10 @@ class _RemedyCardDB extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('$component${origin.isNotEmpty ? ' - $origin' : ''}', style: AppTextStyles.caption),
+                        HighlightedText(
+                            text: '$component${origin.isNotEmpty ? ' - $origin' : ''}',
+                            terms: highlightTerms,
+                            style: AppTextStyles.caption),
                         const SizedBox(height: 8),
                         _buildRatingRow('Traditional', tradition),
                         const SizedBox(height: 4),

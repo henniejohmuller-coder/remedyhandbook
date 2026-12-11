@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/navigation_guard.dart';
+import '../widgets/highlighted_text.dart';
 import '../models/models.dart';
 import '../services/supabase_service.dart';
 import 'preparation_screen.dart';
@@ -417,7 +418,14 @@ class _BuyCard extends StatelessWidget {
 class RecipeDetailScreenDB extends StatefulWidget {
   final Map<String, dynamic> remedy;
   final bool isGuest;
-  const RecipeDetailScreenDB({super.key, required this.remedy, this.isGuest = false});
+  /// What the user searched for; marked in the text of this page.
+  final List<String> highlightTerms;
+  const RecipeDetailScreenDB({
+    super.key,
+    required this.remedy,
+    this.isGuest = false,
+    this.highlightTerms = const <String>[],
+  });
 
   @override
   State<RecipeDetailScreenDB> createState() => _RecipeDetailScreenDBState();
@@ -783,6 +791,7 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
               title: name,
               subtitle: '$component  -  $origin',
               showBack: true,
+              highlightTerms: widget.highlightTerms,
               actions: [
                 if (!widget.isGuest)
                   GestureDetector(
@@ -840,8 +849,9 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                               ),
                               child: (_remedy['encouragement'] ?? '').toString().isNotEmpty
                                   ? Center(
-                                      child: Text(
-                                        _remedy['encouragement'].toString(),
+                                      child: HighlightedText(
+                                        text: _remedy['encouragement'].toString(),
+                                        terms: widget.highlightTerms,
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
                                           color: AppColors.dark,
@@ -858,11 +868,11 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                                         children: [
                                           Icon(Icons.eco, color: AppColors.herbGreen, size: 28),
                                           const SizedBox(height: 8),
-                                          Text(name, style: const TextStyle(
+                                          HighlightedText(text: name, terms: widget.highlightTerms, style: const TextStyle(
                                               color: AppColors.dark, fontWeight: FontWeight.w700, fontSize: 14),
                                               textAlign: TextAlign.center),
                                           const SizedBox(height: 4),
-                                          Text(component, style: const TextStyle(
+                                          HighlightedText(text: component, terms: widget.highlightTerms, style: const TextStyle(
                                               color: AppColors.textSecondary, fontSize: 12),
                                               textAlign: TextAlign.center),
                                         ],
@@ -931,7 +941,7 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                             fontSize: 12, fontWeight: FontWeight.w700,
                             color: AppColors.textSecondary, letterSpacing: 0.5)),
                           const SizedBox(height: 6),
-                          Text(function_, style: AppTextStyles.body),
+                          HighlightedText(text: function_, terms: widget.highlightTerms, style: AppTextStyles.body),
                         ],
                         // Mechanism
                         if (mechanism.isNotEmpty) ...[
@@ -942,7 +952,7 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                             fontSize: 12, fontWeight: FontWeight.w700,
                             color: AppColors.textSecondary, letterSpacing: 0.5)),
                           const SizedBox(height: 6),
-                          Text(mechanism, style: AppTextStyles.body),
+                          HighlightedText(text: mechanism, terms: widget.highlightTerms, style: AppTextStyles.body),
                         ],
                         // Constituent
                         if (constituent.isNotEmpty) ...[
@@ -953,7 +963,7 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                             fontSize: 12, fontWeight: FontWeight.w700,
                             color: AppColors.textSecondary, letterSpacing: 0.5)),
                           const SizedBox(height: 6),
-                          Text(constituent, style: AppTextStyles.body),
+                          HighlightedText(text: constituent, terms: widget.highlightTerms, style: AppTextStyles.body),
                         ],
                         // Caution
                         if (cautions.isNotEmpty) ...[
@@ -964,7 +974,7 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                             fontSize: 12, fontWeight: FontWeight.w700,
                             color: Colors.red.shade700, letterSpacing: 0.5)),
                           const SizedBox(height: 6),
-                          Text(cautions, style: AppTextStyles.body),
+                          HighlightedText(text: cautions, terms: widget.highlightTerms, style: AppTextStyles.body),
                         ],
                         // Country of origin
                         if ((_remedy['origin'] ?? '').toString().isNotEmpty) ...[
@@ -978,7 +988,13 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                           Row(children: [
                             const Icon(Icons.location_on_outlined, size: 14, color: AppColors.textSecondary),
                             const SizedBox(width: 4),
-                            Text(_remedy['origin'].toString(), style: AppTextStyles.body),
+                            Expanded(
+                              child: HighlightedText(
+                                text: _remedy['origin'].toString(),
+                                terms: widget.highlightTerms,
+                                style: AppTextStyles.body,
+                              ),
+                            ),
                           ]),
                         ],
                         if (function_.isEmpty && mechanism.isEmpty && constituent.isEmpty && cautions.isEmpty && (_remedy['origin'] ?? '').toString().isEmpty)

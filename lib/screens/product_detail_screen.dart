@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
+import '../widgets/highlighted_text.dart';
 import '../models/models.dart';
 import '../services/supabase_service.dart';
 import 'cart_screen.dart';
@@ -145,7 +146,14 @@ class _QtyButton extends StatelessWidget {
 class ProductDetailScreenDB extends StatefulWidget {
   final Map<String, dynamic> product;
   final String? linkedRemedyId;  // pass to load all sibling products
-  const ProductDetailScreenDB({super.key, required this.product, this.linkedRemedyId});
+  /// What the user searched for in the Shop; marked in the text of this page.
+  final List<String> highlightTerms;
+  const ProductDetailScreenDB({
+    super.key,
+    required this.product,
+    this.linkedRemedyId,
+    this.highlightTerms = const <String>[],
+  });
 
   @override
   State<ProductDetailScreenDB> createState() => _ProductDetailScreenDBState();
@@ -272,6 +280,7 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
               title: name,
               subtitle: type,
               showBack: true,
+              highlightTerms: widget.highlightTerms,
               actions: [
                 _savingToggle
                     ? const Padding(
@@ -333,7 +342,11 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
                       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10),
                           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6)]),
                       child: Column(children: [
-                        InfoRow(label: 'Name', value: name),
+                        InfoRow(label: 'Name',
+                            valueWidget: HighlightedText(
+                                text: name,
+                                terms: widget.highlightTerms,
+                                style: AppTextStyles.body)),
                         InfoRow(label: 'Type', value: type),
                         InfoRow(label: 'Clinical Studies',
                             valueWidget: () {
@@ -358,7 +371,10 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
                         if (_product['description'] != null &&
                             _product['description'].toString().isNotEmpty)
                           InfoRow(label: 'Description',
-                              value: _product['description'].toString()),
+                              valueWidget: HighlightedText(
+                                  text: _product['description'].toString(),
+                                  terms: widget.highlightTerms,
+                                  style: AppTextStyles.body)),
                       ]),
                     ),
                     const SectionLabel('QUANTITY'),
@@ -426,6 +442,7 @@ class _ProductDetailScreenDBState extends State<ProductDetailScreenDB> {
                                   product: p,
                                   linkedRemedyId: widget.linkedRemedyId
                                       ?? widget.product['linked_remedy_id']?.toString(),
+                                  highlightTerms: widget.highlightTerms,
                                 ),
                               ),
                             ),
