@@ -167,7 +167,7 @@ class _AdminShopScreenState extends State<AdminShopScreen> {
             const SizedBox(width: 8),
             DropdownButton<String>(
               value: _filter,
-              items: ['All', 'Component', 'Remedy', 'Exercise Support']
+              items: ['All', 'Component', 'Remedy']
                   .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                   .toList(),
               onChanged: (v) => setState(() => _filter = v ?? 'All'),
@@ -690,12 +690,7 @@ class _ShopItemFormState extends State<_ShopItemForm> {
           const SizedBox(height: 16),
 
           // Type selector
-          Row(children: [
-            'Component', 'Remedy',
-            // A product with another type (Exercise Support) shows that type
-            // too, so the form never opens with nothing chosen.
-            if (_type != 'Component' && _type != 'Remedy' && _type.isNotEmpty) _type,
-          ].map((t) => Padding(
+          Row(children: ['Component', 'Remedy'].map((t) => Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
               label: Text(t),
