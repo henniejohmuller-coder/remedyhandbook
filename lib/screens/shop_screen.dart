@@ -534,6 +534,30 @@ class _ShopScreenState extends State<ShopScreen> {
                 ]),
               ),
 
+            // ── Component / Remedy bar (shown while the list is limited to one kind) ──
+            // The Buy Component / Buy Remedy buttons set this. It is kept for the
+            // Shop tab too, so it must always be visible and easy to switch off.
+            if (_filter != 'All')
+              Container(
+                color: AppColors.primary.withOpacity(0.12),
+                padding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
+                child: Row(children: [
+                  const Icon(Icons.filter_alt, size: 14, color: AppColors.dark),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Showing $_filter only',
+                      style: const TextStyle(fontSize: 11, color: AppColors.dark, fontWeight: FontWeight.w500),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => _setFilter('All'),
+                    child: const Icon(Icons.close, size: 16, color: AppColors.dark),
+                  ),
+                ]),
+              ),
+
             const SizedBox(height: 12),
 
             // Search
@@ -567,7 +591,8 @@ class _ShopScreenState extends State<ShopScreen> {
             ),
             const SizedBox(height: 10),
 
-            // Type + Brand dropdowns
+            // Brand + Category dropdowns (Category is the product's kind of preparation:
+            // Tinctures, Capsules ... Component / Remedy is the bar above)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
@@ -623,7 +648,7 @@ class _ShopScreenState extends State<ShopScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  // Type (right)
+                  // Category (right)
                   Expanded(
                     child: Container(
                       height: 44,
@@ -638,7 +663,7 @@ class _ShopScreenState extends State<ShopScreen> {
                       ),
                       child: GestureDetector(
                         onTap: () => _showSearchDropdown(
-                          context, 'Type', _availableTypeOptions, _catFilter,
+                          context, 'Category', _availableTypeOptions, _catFilter,
                           _setCatFilter),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
@@ -649,7 +674,7 @@ class _ShopScreenState extends State<ShopScreen> {
                                 style: const TextStyle(fontSize: 12),
                                 children: [
                                   TextSpan(
-                                    text: 'Type: ',
+                                    text: 'Category: ',
                                     style: TextStyle(
                                         color: AppColors.textSecondary,
                                         fontWeight: FontWeight.normal),

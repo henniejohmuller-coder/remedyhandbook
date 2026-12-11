@@ -618,7 +618,10 @@ class _RecipesScreenState extends State<RecipesScreen>
 
   void _goToProduct(BuildContext context, Map<String, dynamic> remedy, bool isHerb) {
     final componentStr = (remedy['component'] ?? '').toString();
-    final type = isHerb ? 'Components' : 'Herbal Remedies';
+    // The Shop needs the type exactly as the database keeps it ('Component' or
+    // 'Remedy'), not the names shown on screen; with those the filter never
+    // switched on and the Shop listed every kind of product.
+    final type = isHerb ? 'Component' : 'Remedy';
     // 3 = the Shop item of the bottom menu is marked while this page is open
     NavHighlight.push(context, 3, MaterialPageRoute(
       builder: (_) => ShopScreen(

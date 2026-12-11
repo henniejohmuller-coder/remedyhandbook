@@ -748,7 +748,8 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
   Future<void> _goToProduct(BuildContext context, bool isHerb) async {
     if (!_requireAuth(context)) return;
     final componentStr = _remedy['component']?.toString() ?? '';
-    final type = isHerb ? 'Components' : 'Herbal Remedies';
+    // The type exactly as the database keeps it (see the Herbal Remedies list)
+    final type = isHerb ? 'Component' : 'Remedy';
     // 3 = the Shop item of the bottom menu is marked while this page is open
     NavHighlight.push(context, 3, MaterialPageRoute(
       builder: (_) => ShopScreen(

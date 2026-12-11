@@ -102,6 +102,14 @@ class _AdminShopScreenState extends State<AdminShopScreen> {
     }
   }
 
+  /// Colours of the type tag on each row: green = Component, yellow = Remedy
+  /// (the same colours the Shop uses), grey = any other type.
+  Color _typeTagBg(dynamic t) =>
+      t == 'Component' ? AppColors.lightGreen
+          : t == 'Remedy' ? AppColors.lightYellow : Colors.grey.shade200;
+  Color _typeTagFg(dynamic t) =>
+      t == 'Component' ? AppColors.herbGreen : AppColors.dark;
+
   List<Map<String, dynamic>> get _filtered {
     var list = _filter == 'All' ? _products
         : _products.where((p) => p['type'] == _filter).toList();
@@ -134,7 +142,7 @@ class _AdminShopScreenState extends State<AdminShopScreen> {
         child: const Icon(Icons.add, color: AppColors.primary),
       ),
       body: SafeArea(child: Column(children: [
-        YellowAppBar(title: 'Manage Shop Items', subtitle: 'Add Â· Edit Â· Delete', showBack: true),
+        YellowAppBar(title: 'Manage Shop Items', subtitle: 'Add \u00B7 Edit \u00B7 Delete', showBack: true),
         Padding(
           padding: const EdgeInsets.all(12),
           child: Row(children: [
@@ -143,7 +151,7 @@ class _AdminShopScreenState extends State<AdminShopScreen> {
                 controller: _searchController,
                 onChanged: (v) => setState(() => _search = v),
                 decoration: InputDecoration(
-                  hintText: 'Searchâ€¦',
+                  hintText: 'Search\u2026',
                   prefixIcon: const Icon(Icons.search, size: 18),
                   suffixIcon: _search.isNotEmpty
                       ? IconButton(
@@ -159,7 +167,7 @@ class _AdminShopScreenState extends State<AdminShopScreen> {
             const SizedBox(width: 8),
             DropdownButton<String>(
               value: _filter,
-              items: ['All', 'Component', 'Remedy']
+              items: ['All', 'Component', 'Remedy', 'Exercise Support']
                   .map((t) => DropdownMenuItem(value: t, child: Text(t)))
                   .toList(),
               onChanged: (v) => setState(() => _filter = v ?? 'All'),
@@ -209,8 +217,26 @@ class _AdminShopScreenState extends State<AdminShopScreen> {
                                   Text(p['description'] ?? '',
                                       style: const TextStyle(fontSize: 10, color: AppColors.textSecondary),
                                       maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  Text('${p["type"]} Â· R${p["price"]}',
-                                      style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+                                  // The type as a coloured tag (green Component, yellow
+                                  // Remedy, as in the Shop), then the price
+                                  Row(children: [
+                                    Container(
+                                      margin: const EdgeInsets.only(top: 2),
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                      decoration: BoxDecoration(
+                                        color: _typeTagBg(p['type']),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text('${p["type"] ?? ""}',
+                                          style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w700,
+                                              color: _typeTagFg(p['type']))),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text('R${p["price"]}',
+                                        style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+                                  ]),
                                 ],
                               ),
                               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -363,7 +389,7 @@ class _ShopItemFormState extends State<_ShopItemForm> {
       setState(() { _imageController.text = url; _uploadingImage = false; });
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Uploaded ($size px) â€” adjust zoom below'),
+          SnackBar(content: Text('Uploaded ($size px) \u2014 adjust zoom below'),
               backgroundColor: Colors.green));
         // Auto-open zoom tool so user can crop immediately
         await Future.delayed(const Duration(milliseconds: 500));
@@ -664,7 +690,12 @@ class _ShopItemFormState extends State<_ShopItemForm> {
           const SizedBox(height: 16),
 
           // Type selector
-          Row(children: ['Component', 'Remedy'].map((t) => Padding(
+          Row(children: [
+            'Component', 'Remedy',
+            // A product with another type (Exercise Support) shows that type
+            // too, so the form never opens with nothing chosen.
+            if (_type != 'Component' && _type != 'Remedy' && _type.isNotEmpty) _type,
+          ].map((t) => Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ChoiceChip(
               label: Text(t),
