@@ -53,6 +53,8 @@ class _ShopScreenState extends State<ShopScreen> {
   List<Map<String, dynamic>> _products = [];
   // Pre-normalised search text per product id (rebuilt whenever products load)
   Map<String, _SearchRow> _index = {};
+  // How many products contain each word (see _narrow); rebuilt with _index
+  Map<String, int> _wordCount = {};
   List<String> _catOptions   = ['All'];
   List<String> _brandOptions = ['All'];
   bool _loading = true;
@@ -201,9 +203,11 @@ class _ShopScreenState extends State<ShopScreen> {
       final index = <String, _SearchRow>{
         for (final p in data) '${p['id']}': _SearchRow(p),
       };
+      final wordCount = _countWords(index.values);
       setState(() {
         _products          = data;
         _index             = index;
+        _wordCount         = wordCount;
         _featuredProductIds = featuredIds;
         _catOptions        = ['All', ...catList];
         _brandOptions      = ['All', ...brandList];
@@ -276,12 +280,14 @@ class _ShopScreenState extends State<ShopScreen> {
   // The rules are written out above _norm() at the bottom of this file.
 
   _Results get _results {
-    final groups = _compile(_search);
+    final alts = [
+      for (final a in _compile(_search)) _narrow(a, _index.values, _wordCount),
+    ];
     final candidates = _products.where(_passesFilters).toList();
     int byName(Map<String, dynamic> a, Map<String, dynamic> b) =>
         _rowOf(a).sortKey.compareTo(_rowOf(b).sortKey);
 
-    if (groups.isEmpty) {
+    if (alts.isEmpty) {
       // Browsing: top picks first (in their set order), then A-Z.
       candidates.sort((a, b) {
         final ri = _featuredProductIds.indexOf((a['id'] ?? '').toString());
@@ -294,23 +300,29 @@ class _ShopScreenState extends State<ShopScreen> {
       return _Results(candidates, const []);
     }
 
-    final inName = <Map<String, dynamic>>[];  // tier 1: keywords in the name
-    final inOther = <Map<String, dynamic>>[]; // tier 1: SKU / herb / brand / ...
-    final related = <Map<String, dynamic>>[]; // tier 2: needs the description
+    // Each product is filed under the FIRST alternative it matches, so the
+    // results read in the order the alternatives were typed: everything for
+    // the first one, then the second, and so on.
+    final direct = <_Hit>[];  // tier 1
+    final related = <_Hit>[]; // tier 2: needs the description
     for (final p in candidates) {
       final row = _rowOf(p);
-      if (_matchesAny(groups, row.name)) {
-        inName.add(p);
-      } else if (_matchesAny(groups, row.direct)) {
-        inOther.add(p);
-      } else if (_matchesAny(groups, row.all)) {
-        related.add(p);
+      final d = _firstDirect(alts, row.direct);
+      if (d >= 0) {
+        // Inside an alternative: keywords in the NAME first, then SKU / herb / ...
+        final inName = _allMatch(alts[d].direct, row.name);
+        direct.add(_Hit(p, d, inName ? 0 : 1, row.sortKey));
+        continue;
       }
+      final r = _firstAll(alts, row.all);
+      if (r >= 0) related.add(_Hit(p, r, 0, row.sortKey));
     }
-    inName.sort(byName);
-    inOther.sort(byName);
-    related.sort(byName);
-    return _Results([...inName, ...inOther], related);
+    direct.sort(_Hit.compare);
+    related.sort(_Hit.compare);
+    return _Results(
+      [for (final h in direct) h.product],
+      [for (final h in related) h.product],
+    );
   }
 
   int get _totalTaxCount => _taxSkus == null
@@ -958,15 +970,27 @@ class _DiscountStamp extends StatelessWidget {
 //   alternative: "b12 methyl, folate" means (b12 AND methyl) OR (folate).
 //   The Brand / Type boxes then narrow whatever the keywords found.
 //
+//   Results come in the order the alternatives were typed: everything found
+//   for the first one, then the second, and so on. A remedy's Shop button
+//   hands over its ingredients this way, so "Indian Frankincense;Turmeric"
+//   lists the Frankincense products first, then the Turmeric ones.
+//
 //   Tier 1  Every keyword is found in the product's name, SKU, herb,
-//           constituent, brand or type. Products with all the keywords in the
-//           NAME come first, then the rest, each A-Z.
+//           constituent, brand or type. Inside an alternative, products with
+//           all the keywords in the NAME come first, then the rest, each A-Z.
 //   Tier 2  Not in tier 1, but every keyword is found once the description is
 //           included. Shown below, under "Related Products".
 //
 //   A word with a digit, or of only 1-2 letters, must match a whole word, so
 //   "b1" never finds "b12" and "c" never finds every "...Caps". Longer words
 //   match anywhere inside a word ("methyl" finds "methylcobalamin").
+//
+//   One exception, for names the catalogue words differently: when an
+//   alternative has two or more words and NO product has them all in tier 1
+//   ("Indian Frankincense": nothing is called that), tier 1 looks for the
+//   alternative's most distinctive word on its own ("Frankincense"). The
+//   checks that stop this pulling in unrelated products are in _narrow().
+//   Tier 2 still needs every word.
 
 /// Lower-cases and flattens text for matching:
 ///   "1000 mcg" -> "1000mcg", "B-12" -> "b12" (a letter-hyphen-digit is one
@@ -991,30 +1015,138 @@ String _indexText(String v) {
 bool Function(String) _termTest(String term) {
   final wholeWord = RegExp(r'[0-9]').hasMatch(term) || term.length < 3;
   if (!wholeWord) return (text) => text.contains(term);
+  return _wholeWordTest(term);
+}
+
+/// Matches [term] only as a whole word, never inside another word.
+bool Function(String) _wholeWordTest(String term) {
   final re = RegExp('(?:^| )${RegExp.escape(term)}(?= |\$)');
   return re.hasMatch;
 }
 
-/// "b12 methyl, folate" -> [[b12, methyl], [folate]]: the outer list holds the
-/// comma-separated alternatives, each inner list the words that must all match.
-/// A hyphenated query also tries its hyphen-free spelling, so "5-htp" finds
-/// names written "5HTP" as well.
-List<List<bool Function(String)>> _compile(String raw) {
-  List<bool Function(String)> tests(String s) =>
-      _norm(s).split(' ').where((w) => w.isNotEmpty).map(_termTest).toList();
-  final groups = <List<bool Function(String)>>[];
-  for (final part in raw.split(RegExp(r'[,;]'))) {
-    final words = tests(part);
-    if (words.isEmpty) continue;
-    groups.add(words);
-    final glued = part.replaceAll(RegExp(r'[_-]'), '');
-    if (_norm(glued) != _norm(part)) groups.add(tests(glued));
-  }
-  return groups;
+/// One search word and its test.
+class _Term {
+  _Term(this.word) : test = _termTest(word);
+  _Term.wholeWord(this.word) : test = _wholeWordTest(word);
+
+  final String word;
+  final bool Function(String) test;
 }
 
-bool _matchesAny(List<List<bool Function(String)>> groups, String text) =>
-    groups.any((g) => g.every((test) => test(text)));
+/// One alternative of a search: the words between commas / semicolons.
+class _Alt {
+  _Alt(this.words) : direct = words;
+  _Alt._narrowed(this.words, this.direct);
+
+  /// Every word typed. Tier 2 needs all of them.
+  final List<_Term> words;
+
+  /// What tier 1 needs: the same as [words], unless [_narrow] cut it down.
+  final List<_Term> direct;
+}
+
+/// "b12 methyl, folate" -> two alternatives, [b12, methyl] and [folate]; the
+/// words inside one alternative must all match. A hyphenated query also tries
+/// its hyphen-free spelling, so "5-htp" finds names written "5HTP" as well.
+List<_Alt> _compile(String raw) {
+  List<_Term> terms(String s) => _norm(s)
+      .split(' ')
+      .where((w) => w.isNotEmpty)
+      .map((w) => _Term(w))
+      .toList();
+  final alts = <_Alt>[];
+  for (final part in raw.split(RegExp(r'[,;]'))) {
+    final words = terms(part);
+    if (words.isEmpty) continue;
+    alts.add(_Alt(words));
+    final glued = part.replaceAll(RegExp(r'[_-]'), '');
+    if (_norm(glued) != _norm(part)) alts.add(_Alt(terms(glued)));
+  }
+  return alts;
+}
+
+/// True when every word in [words] matches [text].
+bool _allMatch(List<_Term> words, String text) {
+  for (final w in words) {
+    if (!w.test(text)) return false;
+  }
+  return true;
+}
+
+/// Position of the first alternative whose tier-1 words all match [text];
+/// -1 when none does.
+int _firstDirect(List<_Alt> alts, String text) {
+  for (var i = 0; i < alts.length; i++) {
+    if (_allMatch(alts[i].direct, text)) return i;
+  }
+  return -1;
+}
+
+/// The same for tier 2: every word typed has to match [text].
+int _firstAll(List<_Alt> alts, String text) {
+  for (var i = 0; i < alts.length; i++) {
+    if (_allMatch(alts[i].words, text)) return i;
+  }
+  return -1;
+}
+
+/// How many products contain each word (whole words of 3+ letters).
+Map<String, int> _countWords(Iterable<_SearchRow> rows) {
+  final counts = <String, int>{};
+  for (final row in rows) {
+    for (final w in row.all.split(' ').toSet()) {
+      if (w.length >= 3) counts[w] = (counts[w] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+/// A "key word" (see [_narrow]) may be found in at most this many products.
+const int _kKeyWordMaxProducts = 60;
+
+/// For an alternative of 2+ words that no product has in full, keeps just its
+/// most distinctive word for tier 1: "Indian Frankincense" becomes
+/// "Frankincense", so the products named after it are still found.
+///
+/// The alternative is left alone unless ALL of these hold:
+///  - no product has every word in its name / SKU / herb / constituent / brand
+///    / type (if one does, the normal search already finds it);
+///  - the key word, the one found in the fewest products, is 3+ letters and
+///    found in at most [_kKeyWordMaxProducts] products, so a generic word
+///    ("root", "tea") can never be the key;
+///  - some product is NAMED after it (its name starts with it): "Frankincense
+///    (Serrata) - 11ml" for "frankincense", whereas "Guar Gum Powder" does not
+///    make "gum" a key word for "Blue Gum".
+/// The key word then matches only as a whole word, so "melon" does not find
+/// "watermelon". Tier 2 (the description) keeps using every word.
+_Alt _narrow(_Alt alt, Iterable<_SearchRow> rows, Map<String, int> wordCount) {
+  if (alt.words.length < 2 || wordCount.isEmpty) return alt;
+
+  for (final row in rows) {
+    if (_allMatch(alt.words, row.direct)) return alt;
+  }
+
+  var keyWord = '';
+  var keyCount = 0;
+  for (final t in alt.words) {
+    if (t.word.length < 3) continue;
+    final n = wordCount[t.word] ?? 0;
+    if (keyWord.isEmpty ||
+        n < keyCount ||
+        (n == keyCount && t.word.length > keyWord.length)) {
+      keyWord = t.word;
+      keyCount = n;
+    }
+  }
+  if (keyWord.isEmpty || keyCount > _kKeyWordMaxProducts) return alt;
+
+  for (final row in rows) {
+    if (row.sortKey == keyWord || row.sortKey.startsWith('$keyWord ')) {
+      return _Alt._narrowed(alt.words, [_Term.wholeWord(keyWord)]);
+    }
+  }
+  return alt;
+}
 
 /// One product's searchable text, normalised once when the products load so
 /// typing in the search box never has to re-normalise 2,800 products.
@@ -1046,4 +1178,21 @@ class _Results {
   const _Results(this.direct, this.related);
   final List<Map<String, dynamic>> direct;  // tier 1
   final List<Map<String, dynamic>> related; // tier 2
+}
+
+/// One matching product and where it goes in the results.
+class _Hit {
+  _Hit(this.product, this.alt, this.tier, this.sortKey);
+
+  final Map<String, dynamic> product;
+  final int alt;        // the alternative it was filed under (0 = the first)
+  final int tier;       // 0 = all the words are in the name, 1 = elsewhere
+  final String sortKey; // normalised name, for A-Z ordering
+
+  /// Alternative first, then name matches before the rest, then A-Z.
+  static int compare(_Hit a, _Hit b) {
+    if (a.alt != b.alt) return a.alt.compareTo(b.alt);
+    if (a.tier != b.tier) return a.tier.compareTo(b.tier);
+    return a.sortKey.compareTo(b.sortKey);
+  }
 }
