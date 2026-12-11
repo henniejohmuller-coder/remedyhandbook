@@ -960,11 +960,11 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
                           const SizedBox(height: 12),
                           const Divider(height: 1),
                           const SizedBox(height: 12),
-                          const Text('Caution', style: TextStyle(
+                          Text('Caution', style: TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w700,
-                            color: AppColors.textSecondary, letterSpacing: 0.5)),
+                            color: Colors.red.shade700, letterSpacing: 0.5)),
                           const SizedBox(height: 6),
-                          Text(cautions, style: AppTextStyles.body.copyWith(color: Colors.red.shade700)),
+                          Text(cautions, style: AppTextStyles.body),
                         ],
                         // Country of origin
                         if ((_remedy['origin'] ?? '').toString().isNotEmpty) ...[
