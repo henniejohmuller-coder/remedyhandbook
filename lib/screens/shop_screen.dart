@@ -41,10 +41,16 @@ class ShopScreen extends StatefulWidget {
 }
 
 class _ShopScreenState extends State<ShopScreen> {
-  String _filter      = ShopScreen._savedFilter;
-  String _search      = ShopScreen._savedSearch;
-  String _catFilter   = ShopScreen._savedCatFilter;
-  String _brandFilter = ShopScreen._savedBrandFilter;
+  // A Shop opened with its own search (a remedy's Buy button, or Find -> Show
+  // products) is a new search: it starts with every filter on All, and it does
+  // not touch the filters kept for the Shop tab.
+  late final bool _ownSearch = widget.initialSearch != null ||
+      widget.initialType != null ||
+      widget.initialTaxonomySkus != null;
+  String _filter      = 'All';
+  String _search      = '';
+  String _catFilter   = 'All';
+  String _brandFilter = 'All';
   // SKU filter from Find → Shop Products (via filter_matrix)
   Set<String>? _taxSkus;
   // Featured product IDs (ordered) for this taxonomy combination
@@ -66,6 +72,13 @@ class _ShopScreenState extends State<ShopScreen> {
   @override
   void initState() {
     super.initState();
+    if (!_ownSearch) {
+      // The Shop tab: pick up the filters the user had when they left
+      _filter      = ShopScreen._savedFilter;
+      _search      = ShopScreen._savedSearch;
+      _catFilter   = ShopScreen._savedCatFilter;
+      _brandFilter = ShopScreen._savedBrandFilter;
+    }
     ShopScreen._reloadCallback = _loadProducts;
     _loadDiscount();
     // Restore search controller text from saved state
@@ -95,10 +108,13 @@ class _ShopScreenState extends State<ShopScreen> {
     } catch (_) {}
   }
 
-  void _setFilter(String v)      => setState(() { _filter      = ShopScreen._savedFilter      = v; });
+  void _setFilter(String v) => setState(() {
+    _filter = v;
+    if (!_ownSearch) ShopScreen._savedFilter = v;
+  });
   void _setSearch(String v) {
     // Update controller state immediately (no visual lag)
-    ShopScreen._savedSearch = v;
+    if (!_ownSearch) ShopScreen._savedSearch = v;
     // Debounce the expensive setState/filter rebuild by 300 ms
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 300), () {
@@ -146,20 +162,24 @@ class _ShopScreenState extends State<ShopScreen> {
 
   void _setCatFilter(String v) {
     setState(() {
-      _catFilter = ShopScreen._savedCatFilter = v;
+      _catFilter = v;
+      if (!_ownSearch) ShopScreen._savedCatFilter = v;
       // If the selected brand is no longer available for this type, reset it.
       if (_brandFilter != 'All' && !_availableBrandOptions.contains(_brandFilter)) {
-        _brandFilter = ShopScreen._savedBrandFilter = 'All';
+        _brandFilter = 'All';
+        if (!_ownSearch) ShopScreen._savedBrandFilter = 'All';
       }
     });
   }
 
   void _setBrandFilter(String v) {
     setState(() {
-      _brandFilter = ShopScreen._savedBrandFilter = v;
+      _brandFilter = v;
+      if (!_ownSearch) ShopScreen._savedBrandFilter = v;
       // If the selected type is no longer available for this brand, reset it.
       if (_catFilter != 'All' && !_availableTypeOptions.contains(_catFilter)) {
-        _catFilter = ShopScreen._savedCatFilter = 'All';
+        _catFilter = 'All';
+        if (!_ownSearch) ShopScreen._savedCatFilter = 'All';
       }
     });
   }

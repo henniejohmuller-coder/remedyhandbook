@@ -16,7 +16,22 @@ class RecipesScreen extends StatefulWidget {
 
   // Static callback for applying filters from Category screen
   static void Function(FilterState)? _applyFiltersCallback;
-  static void applyFilters(FilterState fs) => _applyFiltersCallback?.call(fs);
+
+  // What the user has searched for on this page. It is kept while they visit
+  // other pages and stays until they press Clear (or remove the search words
+  // one by one), or a new Find search replaces it.
+  static FilterState _savedFilters = const FilterState();
+  static List<String> _savedTerms = <String>[];
+  static String _savedQuery = '';
+
+  /// A new Find search: it replaces everything this page was showing,
+  /// including the search words the user had added here.
+  static void applyFilters(FilterState fs) {
+    _savedFilters = fs;
+    _savedTerms = <String>[];
+    _savedQuery = '';
+    _applyFiltersCallback?.call(fs);
+  }
 
   @override
   State<RecipesScreen> createState() => _RecipesScreenState();
@@ -128,8 +143,19 @@ class _RecipesScreenState extends State<RecipesScreen>
   @override
   void initState() {
     super.initState();
+    // Pick up what the user had here when they left this page
+    _activeFilters = RecipesScreen._savedFilters;
+    _searchTerms = List<String>.of(RecipesScreen._savedTerms);
+    _searchQuery = RecipesScreen._savedQuery;
+    _searchController.text = _searchQuery;
     RecipesScreen._applyFiltersCallback = (fs) {
-      if (mounted) setState(() => _activeFilters = fs);
+      if (!mounted) return;
+      setState(() {
+        _activeFilters = fs;
+        _searchTerms = <String>[];
+        _searchQuery = '';
+        _searchController.clear();
+      });
     };
     RecipesScreen._reloadCallback = _loadData;
     _runPulse();
@@ -152,6 +178,10 @@ class _RecipesScreenState extends State<RecipesScreen>
 
   @override
   void dispose() {
+    // Keep the search for when the user comes back to this page
+    RecipesScreen._savedFilters = _activeFilters;
+    RecipesScreen._savedTerms = List<String>.of(_searchTerms);
+    RecipesScreen._savedQuery = _searchQuery;
     RecipesScreen._reloadCallback = null;
     _searchController.dispose();
     _scrollController.dispose();

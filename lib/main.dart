@@ -532,6 +532,9 @@ class _DirectCategoryScreenState extends State<_DirectCategoryScreen>
     return CategoryScreen(
       onResult: (FilterState result) async {
         if (widget.switchTab != null) {
+          // A new Find search replaces what Herbal Remedies was showing.
+          // Set it first, so the page opens already filtered.
+          RecipesScreen.applyFilters(result);
           widget.switchTab!(2);
           await Future.delayed(const Duration(milliseconds: 500));
           RecipesScreen.applyFilters(result);

@@ -347,6 +347,15 @@ class _CategoryScreenState extends State<CategoryScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    // The Find tab keeps what was picked even when Show was not pressed.
+    // (The copy opened from "Back to Find" has no onResult; it saves only
+    // when its own Show button is pressed.)
+    if (widget.onResult != null) _saveState();
+    super.dispose();
+  }
+
   Future<void> _loadAll() async {
     // ── Instant path: serve from static cache (survives tab switches) ──────
     if (CategoryScreen._cachedAllRows != null) {
