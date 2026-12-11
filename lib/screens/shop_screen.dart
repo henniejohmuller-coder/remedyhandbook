@@ -30,20 +30,43 @@ class ShopScreen extends StatefulWidget {
   static VoidCallback? _reloadCallback;
   static void reload() => _reloadCallback?.call();
 
-  // Persisted filter state — survives tab switches
+  // Persisted filter state — survives tab switches. Every Shop page reads and
+  // writes this one copy, so the Shop shows the same filters whichever way
+  // the user gets to it.
   static String _savedFilter      = 'All';
   static String _savedSearch      = '';
   static String _savedCatFilter   = 'All';
   static String _savedBrandFilter = 'All';
+  // The filter Find sends with Go to Products
+  static Set<String>? _savedTaxSkus;
+  static String? _savedTaxCategory;
+  static String? _savedTaxSubcategory;
+  static String? _savedTaxIllness;
+  static String? _savedTaxSymptom;
+  static bool _savedShowFeaturedOnly = false;
+
+  /// The Find page was cleared: forget every filter the Shop is keeping.
+  static void clearSaved() {
+    _savedFilter = 'All';
+    _savedSearch = '';
+    _savedCatFilter = 'All';
+    _savedBrandFilter = 'All';
+    _savedTaxSkus = null;
+    _savedTaxCategory = null;
+    _savedTaxSubcategory = null;
+    _savedTaxIllness = null;
+    _savedTaxSymptom = null;
+    _savedShowFeaturedOnly = false;
+  }
 
   @override
   State<ShopScreen> createState() => _ShopScreenState();
 }
 
 class _ShopScreenState extends State<ShopScreen> {
-  // A Shop opened with its own search (a remedy's Buy button, or Find -> Show
-  // products) is a new search: it starts with every filter on All, and it does
-  // not touch the filters kept for the Shop tab.
+  // A Shop opened with its own search (a remedy's Buy button, or Find -> Go to
+  // Products) is a new search: it starts with every filter on All, replaces
+  // the filters the Shop was keeping, and is kept in their place.
   late final bool _ownSearch = widget.initialSearch != null ||
       widget.initialType != null ||
       widget.initialTaxonomySkus != null;
@@ -53,6 +76,12 @@ class _ShopScreenState extends State<ShopScreen> {
   String _brandFilter = 'All';
   // SKU filter from Find → Shop Products (via filter_matrix)
   Set<String>? _taxSkus;
+  // The Find selection that filter came from (shown on the banner, and used
+  // to look up the featured products)
+  String? _taxCategory;
+  String? _taxSubcategory;
+  String? _taxIllness;
+  String? _taxSymptom;
   // Featured product IDs (ordered) for this taxonomy combination
   List<String> _featuredProductIds = [];
   bool _showFeaturedOnly = false;
@@ -72,12 +101,22 @@ class _ShopScreenState extends State<ShopScreen> {
   @override
   void initState() {
     super.initState();
+    _taxCategory    = widget.taxCategory;
+    _taxSubcategory = widget.taxSubcategory;
+    _taxIllness     = widget.taxIllness;
+    _taxSymptom     = widget.taxSymptom;
     if (!_ownSearch) {
-      // The Shop tab: pick up the filters the user had when they left
-      _filter      = ShopScreen._savedFilter;
-      _search      = ShopScreen._savedSearch;
-      _catFilter   = ShopScreen._savedCatFilter;
-      _brandFilter = ShopScreen._savedBrandFilter;
+      // The Shop tab: pick up what the Shop was keeping
+      _filter           = ShopScreen._savedFilter;
+      _search           = ShopScreen._savedSearch;
+      _catFilter        = ShopScreen._savedCatFilter;
+      _brandFilter      = ShopScreen._savedBrandFilter;
+      _taxSkus          = ShopScreen._savedTaxSkus;
+      _taxCategory      = ShopScreen._savedTaxCategory;
+      _taxSubcategory   = ShopScreen._savedTaxSubcategory;
+      _taxIllness       = ShopScreen._savedTaxIllness;
+      _taxSymptom       = ShopScreen._savedTaxSymptom;
+      _showFeaturedOnly = ShopScreen._savedShowFeaturedOnly;
     }
     ShopScreen._reloadCallback = _loadProducts;
     _loadDiscount();
@@ -95,7 +134,44 @@ class _ShopScreenState extends State<ShopScreen> {
     if (widget.initialType == 'Component')        _filter = 'Components';
     if (widget.initialType == 'Remedy')           _filter = 'Herbal Remedies';
     if (widget.initialType == 'Exercise Support') _filter = 'Exercise Support';
+    // A new search replaces what the Shop was keeping
+    if (_ownSearch) _keepFilters();
     _loadProducts();
+  }
+
+  /// Remember the Find filter and the Top picks switch, so the Shop shows the
+  /// same thing when the user comes back to it.
+  void _keepTaxonomy() {
+    ShopScreen._savedTaxSkus          = _taxSkus;
+    ShopScreen._savedTaxCategory      = _taxCategory;
+    ShopScreen._savedTaxSubcategory   = _taxSubcategory;
+    ShopScreen._savedTaxIllness       = _taxIllness;
+    ShopScreen._savedTaxSymptom       = _taxSymptom;
+    ShopScreen._savedShowFeaturedOnly = _showFeaturedOnly;
+  }
+
+  /// Remember every filter. (While the user types, _setSearch keeps the
+  /// search text itself, so this is only used when a new search starts.)
+  void _keepFilters() {
+    ShopScreen._savedFilter      = _filter;
+    ShopScreen._savedSearch      = _search;
+    ShopScreen._savedCatFilter   = _catFilter;
+    ShopScreen._savedBrandFilter = _brandFilter;
+    _keepTaxonomy();
+  }
+
+  /// The X on the Find banner: take that filter off the Shop, and keep it off.
+  void _clearTaxonomy() {
+    setState(() {
+      _taxSkus = null;
+      _taxCategory = null;
+      _taxSubcategory = null;
+      _taxIllness = null;
+      _taxSymptom = null;
+      _showFeaturedOnly = false;
+      _featuredProductIds = [];
+    });
+    _keepTaxonomy();
   }
 
   Future<void> _loadDiscount() async {
@@ -108,13 +184,10 @@ class _ShopScreenState extends State<ShopScreen> {
     } catch (_) {}
   }
 
-  void _setFilter(String v) => setState(() {
-    _filter = v;
-    if (!_ownSearch) ShopScreen._savedFilter = v;
-  });
+  void _setFilter(String v)      => setState(() { _filter      = ShopScreen._savedFilter      = v; });
   void _setSearch(String v) {
     // Update controller state immediately (no visual lag)
-    if (!_ownSearch) ShopScreen._savedSearch = v;
+    ShopScreen._savedSearch = v;
     // Debounce the expensive setState/filter rebuild by 300 ms
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 300), () {
@@ -162,24 +235,20 @@ class _ShopScreenState extends State<ShopScreen> {
 
   void _setCatFilter(String v) {
     setState(() {
-      _catFilter = v;
-      if (!_ownSearch) ShopScreen._savedCatFilter = v;
+      _catFilter = ShopScreen._savedCatFilter = v;
       // If the selected brand is no longer available for this type, reset it.
       if (_brandFilter != 'All' && !_availableBrandOptions.contains(_brandFilter)) {
-        _brandFilter = 'All';
-        if (!_ownSearch) ShopScreen._savedBrandFilter = 'All';
+        _brandFilter = ShopScreen._savedBrandFilter = 'All';
       }
     });
   }
 
   void _setBrandFilter(String v) {
     setState(() {
-      _brandFilter = v;
-      if (!_ownSearch) ShopScreen._savedBrandFilter = v;
+      _brandFilter = ShopScreen._savedBrandFilter = v;
       // If the selected type is no longer available for this brand, reset it.
       if (_catFilter != 'All' && !_availableTypeOptions.contains(_catFilter)) {
-        _catFilter = 'All';
-        if (!_ownSearch) ShopScreen._savedCatFilter = 'All';
+        _catFilter = ShopScreen._savedCatFilter = 'All';
       }
     });
   }
@@ -201,15 +270,15 @@ class _ShopScreenState extends State<ShopScreen> {
 
       // Load featured product IDs for this taxonomy (if coming from Find)
       List<String> featuredIds = [];
-      if (widget.taxCategory != null) {
+      if (_taxCategory != null) {
         try {
           final rows = await SupabaseService.supabase
               .from('filter_matrix_featured_products')
               .select('rank, product_id')
-              .eq('category',    widget.taxCategory!)
-              .eq('subcategory', widget.taxSubcategory ?? '')
-              .eq('illness',     widget.taxIllness ?? '')
-              .eq('symptom',     widget.taxSymptom ?? '')
+              .eq('category',    _taxCategory!)
+              .eq('subcategory', _taxSubcategory ?? '')
+              .eq('illness',     _taxIllness ?? '')
+              .eq('symptom',     _taxSymptom ?? '')
               .order('rank');
           featuredIds = (rows as List).map((r) => r['product_id'].toString()).toList();
         } catch (_) {}
@@ -447,10 +516,10 @@ class _ShopScreenState extends State<ShopScreen> {
                   Expanded(
                     child: Text(
                       [
-                        widget.taxCategory,
-                        widget.taxSubcategory,
-                        widget.taxIllness,
-                        widget.taxSymptom,
+                        _taxCategory,
+                        _taxSubcategory,
+                        _taxIllness,
+                        _taxSymptom,
                       ].where((s) => s != null && s.isNotEmpty).join(' › ')
                       + ' (${_taxSkus!.length} products)',
                       style: const TextStyle(fontSize: 11, color: AppColors.dark, fontWeight: FontWeight.w500),
@@ -458,7 +527,7 @@ class _ShopScreenState extends State<ShopScreen> {
                     ),
                   ),
                   GestureDetector(
-                    onTap: () => setState(() { _taxSkus = null; }),
+                    onTap: _clearTaxonomy,
                     child: const Icon(Icons.close, size: 16, color: AppColors.dark),
                   ),
                 ]),
@@ -637,7 +706,10 @@ class _ShopScreenState extends State<ShopScreen> {
                     ),
                     const SizedBox(width: 8),
                     GestureDetector(
-                      onTap: () => setState(() => _showFeaturedOnly = !_showFeaturedOnly),
+                      onTap: () {
+                        setState(() => _showFeaturedOnly = !_showFeaturedOnly);
+                        _keepTaxonomy();
+                      },
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(

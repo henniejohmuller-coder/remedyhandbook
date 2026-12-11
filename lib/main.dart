@@ -540,6 +540,11 @@ class _DirectCategoryScreenState extends State<_DirectCategoryScreen>
           RecipesScreen.applyFilters(result);
         }
       },
+      onCleared: () {
+        // Find was cleared: Herbal Remedies and the Shop are cleared too
+        RecipesScreen.clearAll();
+        ShopScreen.clearSaved();
+      },
     );
   }
 }

@@ -10,7 +10,10 @@ enum _FindMode { herbal, products }
 class CategoryScreen extends StatefulWidget {
   final FilterState? initialFilters;
   final Function(FilterState)? onResult;
-  const CategoryScreen({super.key, this.initialFilters, this.onResult});
+  // Called when the user clears the Find page. The Find tab uses it to clear
+  // what Herbal Remedies and the Shop were keeping as well.
+  final VoidCallback? onCleared;
+  const CategoryScreen({super.key, this.initialFilters, this.onResult, this.onCleared});
 
   // Persist filter state across tab switches
   static String? _savedCategory;
@@ -558,6 +561,7 @@ class _CategoryScreenState extends State<CategoryScreen> {
     });
     CategoryScreen.clearSaved();
     CategoryScreen._savedMode = _mode;
+    widget.onCleared?.call();
   }
 
   void _switchMode(_FindMode m) {

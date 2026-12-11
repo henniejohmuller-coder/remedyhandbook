@@ -33,6 +33,9 @@ class RecipesScreen extends StatefulWidget {
     _applyFiltersCallback?.call(fs);
   }
 
+  /// The Find page was cleared: clear everything this page was keeping too.
+  static void clearAll() => applyFilters(const FilterState());
+
   @override
   State<RecipesScreen> createState() => _RecipesScreenState();
 }
