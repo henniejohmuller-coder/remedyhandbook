@@ -4,6 +4,7 @@ import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/navigation_guard.dart';
 import '../widgets/highlighted_text.dart';
+import '../widgets/nav_highlight.dart';
 import '../models/models.dart';
 import '../services/supabase_service.dart';
 import 'preparation_screen.dart';
@@ -748,7 +749,8 @@ class _RecipeDetailScreenDBState extends State<RecipeDetailScreenDB> {
     if (!_requireAuth(context)) return;
     final componentStr = _remedy['component']?.toString() ?? '';
     final type = isHerb ? 'Components' : 'Herbal Remedies';
-    Navigator.push(context, MaterialPageRoute(
+    // 3 = the Shop item of the bottom menu is marked while this page is open
+    NavHighlight.push(context, 3, MaterialPageRoute(
       builder: (_) => ShopScreen(
         initialSearch: componentStr,
         initialType: type,

@@ -11,6 +11,7 @@ import 'services/supabase_service.dart';
 import 'utils/pwa_install.dart';
 import 'widgets/shared_widgets.dart';
 import 'widgets/navigation_guard.dart';
+import 'widgets/nav_highlight.dart';
 import 'screens/login_screen.dart';
 import 'screens/change_password_screen.dart';
 import 'screens/home_screen.dart';
@@ -237,10 +238,18 @@ class _AppShellState extends State<AppShell> {
     } catch (_) {}
   }
 
+  @override
+  void dispose() {
+    NavHighlight.reset();
+    super.dispose();
+  }
+
   void _switchTab(int index) {
     if (index == _currentIndex) {
       _navigatorKeys[index].currentState?.popUntil((r) => r.isFirst);
     } else {
+      // Going to another tab: the menu follows the tab again
+      NavHighlight.reset();
       setState(() => _currentIndex = index);
     }
   }
@@ -277,12 +286,18 @@ class _AppShellState extends State<AppShell> {
       child: Scaffold(
         backgroundColor: AppColors.background,
         body: Column(children: [const SizedBox.shrink(), Expanded(child: _buildTab(screens[_currentIndex]))]),
-        bottomNavigationBar: AppBottomNavBar(
-          currentIndex: _currentIndex,
-          onTap: (i) async {
-            final canNav = await NavigationGuard.shouldNavigate(context);
-            if (canNav) _switchTab(i);
-          },
+        // The menu marks the page on screen. That is the current tab, unless a
+        // page of another menu item was opened on top of it (see NavHighlight):
+        // the Shop opened by a Buy button is marked as Shop.
+        bottomNavigationBar: ValueListenableBuilder<int?>(
+          valueListenable: NavHighlight.notifier,
+          builder: (_, shown, __) => AppBottomNavBar(
+            currentIndex: shown ?? _currentIndex,
+            onTap: (i) async {
+              final canNav = await NavigationGuard.shouldNavigate(context);
+              if (canNav) _switchTab(i);
+            },
+          ),
         ),
       ),
     );

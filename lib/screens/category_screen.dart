@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/supabase_service.dart';
 import '../models/filter_state.dart';
+import '../widgets/nav_highlight.dart';
 import 'shop_screen.dart';
 
 // ─── Toggle enum ────────────────────────────────────────────────────────────
@@ -609,8 +610,10 @@ class _CategoryScreenState extends State<CategoryScreen> {
     final skus = <String>{};
     // Note: _buildProductCountCaches receives the raw filter_matrix rows with SKUs
     // We need access to them here — pass via a local set built during load
-    Navigator.push(
+    // 3 = the Shop item of the bottom menu is marked while this page is open
+    NavHighlight.push(
       context,
+      3,
       MaterialPageRoute(builder: (_) => ShopScreen(
         initialTaxonomySkus: _taxSkusForSelection(),
         taxCategory:    _selCategory,

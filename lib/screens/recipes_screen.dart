@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/highlighted_text.dart';
+import '../widgets/nav_highlight.dart';
 import '../services/supabase_service.dart';
 import '../models/filter_state.dart';
 import 'category_screen.dart';
@@ -612,7 +613,8 @@ class _RecipesScreenState extends State<RecipesScreen>
   void _goToProduct(BuildContext context, Map<String, dynamic> remedy, bool isHerb) {
     final componentStr = (remedy['component'] ?? '').toString();
     final type = isHerb ? 'Components' : 'Herbal Remedies';
-    Navigator.push(context, MaterialPageRoute(
+    // 3 = the Shop item of the bottom menu is marked while this page is open
+    NavHighlight.push(context, 3, MaterialPageRoute(
       builder: (_) => ShopScreen(
         initialSearch: componentStr,
         initialType: type,
@@ -654,8 +656,11 @@ class _RecipesScreenState extends State<RecipesScreen>
               _ActiveFilterBar(
                 filters: _activeFilters,
                 onEdit: () async {
-                  final result = await Navigator.of(context).push<FilterState>(
-                    MaterialPageRoute(builder: (_) => CategoryScreen(initialFilters: _activeFilters)),
+                  // This is the Find page: 1 = the Find item of the menu is marked
+                  final result = await NavHighlight.push<FilterState>(
+                    context,
+                    1,
+                    MaterialPageRoute<FilterState>(builder: (_) => CategoryScreen(initialFilters: _activeFilters)),
                   );
                   if (result != null && mounted) setState(() => _activeFilters = result);
                 },
