@@ -169,7 +169,7 @@ class _RecipesScreenState extends State<RecipesScreen>
   Future<void> _refreshRemediesOnly() async {
     try {
       final remedies = await SupabaseService.getRemedies();
-      final products = await SupabaseService.getProducts();
+      final products = await _loadAllProductsForFlags();
       if (!mounted) return;
       setState(() {
         _allRemedies = remedies.map((r) => {
@@ -240,9 +240,8 @@ class _RecipesScreenState extends State<RecipesScreen>
   /// Background product load — does NOT block the initial screen render.
   Future<void> _loadProductsBackground() async {
     try {
-      final products = await SupabaseService.getProducts();
-      final rpList = await SupabaseService.supabase
-          .from('remedy_products').select('remedy_id, product_id');
+      final products = await _loadAllProductsForFlags();
+      final rpList = await _loadAllRemedyProductLinks();
       final Map<String, Set<String>> rpMap = {};
       for (final rp in rpList) {
         final rid = rp['remedy_id']?.toString() ?? '';
@@ -265,6 +264,47 @@ class _RecipesScreenState extends State<RecipesScreen>
         }).toList();
       });
     } catch (_) {}
+  }
+
+  /// Every active product, but only the three fields this list needs. One
+  /// request is capped by the server (1,000 rows by default), so read it page
+  /// by page; a single request can silently miss rows.
+  Future<List<Map<String, dynamic>>> _loadAllProductsForFlags() async {
+    final List<Map<String, dynamic>> all = [];
+    int from = 0;
+    const pageSize = 1000;
+    while (true) {
+      final page = await SupabaseService.supabase
+          .from('products')
+          .select('id, type, linked_remedy_id')
+          .eq('active', true)
+          .order('id')
+          .range(from, from + pageSize - 1);
+      final pageList = List<Map<String, dynamic>>.from(page);
+      if (pageList.isEmpty) break;
+      all.addAll(pageList);
+      from += pageList.length; // the server may return fewer rows than asked for
+    }
+    return all;
+  }
+
+  /// Every remedy <-> product link, read page by page (same reason as above).
+  Future<List<Map<String, dynamic>>> _loadAllRemedyProductLinks() async {
+    final List<Map<String, dynamic>> all = [];
+    int from = 0;
+    const pageSize = 1000;
+    while (true) {
+      final page = await SupabaseService.supabase
+          .from('remedy_products')
+          .select('remedy_id, product_id')
+          .order('id')
+          .range(from, from + pageSize - 1);
+      final pageList = List<Map<String, dynamic>>.from(page);
+      if (pageList.isEmpty) break;
+      all.addAll(pageList);
+      from += pageList.length;
+    }
+    return all;
   }
 
   /// Load extra filter memberships from the junction table (fire-and-forget).
