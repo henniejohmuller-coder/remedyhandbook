@@ -598,7 +598,11 @@ class _RecipesScreenState extends State<RecipesScreen>
     if (!mounted) return;
     setState(() {
       if (chip.startsWith('Search: ')) {
-        final term = chip.substring(4, chip.length - 3);
+        // The chip text is 'Search: <word> x'. Cut off 'Search: ' in front and
+        // ' x' at the end to get the pinned word back. The old cut (4 and 3) took
+        // the wrong letters, so a word pinned with Enter was never found and its
+        // chip would not close.
+        final term = chip.substring('Search: '.length, chip.length - 2);
         if (_searchTerms.contains(term)) _searchTerms.remove(term);
         else { _searchQuery = ''; _searchController.clear(); }
         return;
